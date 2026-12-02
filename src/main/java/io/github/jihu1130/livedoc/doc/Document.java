@@ -1,0 +1,41 @@
+package io.github.jihu1130.livedoc.doc;
+
+import jakarta.persistence.*;
+
+import java.time.LocalDateTime;
+
+/**
+ * 문서 목록. "새 문서 만들기"로 만든 문서만 존재하며, 없는 코드로는 들어갈 수 없다.
+ * 문서 내용과 제목은 Yjs 업데이트(DocUpdate)로 저장된다.
+ */
+@Entity
+@Table(name = "document")
+public class Document {
+
+    @Id
+    @Column(name = "room_id", length = 64)
+    private String roomId;
+
+    /** 만든 회원 id (로그인하지 않고 만들었으면 null) */
+    private Long ownerId;
+
+    @Column(nullable = false)
+    private LocalDateTime createdAt;
+
+    protected Document() {
+    }
+
+    public Document(String roomId, Long ownerId) {
+        this.roomId = roomId;
+        this.ownerId = ownerId;
+        this.createdAt = LocalDateTime.now();
+    }
+
+    public String getRoomId() {
+        return roomId;
+    }
+
+    public Long getOwnerId() {
+        return ownerId;
+    }
+}

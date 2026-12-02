@@ -1,0 +1,43 @@
+// 로그인 상태 (첫 화면·문서 화면·로그인 화면 공통)
+
+let mePromise;
+
+/** 로그인한 회원 {username, nickname} 또는 null */
+export const getMe = () => {
+  mePromise ??= fetch('/api/auth/me')
+    .then((res) => (res.ok ? res.json() : { user: null }))
+    .then((body) => body.user)
+    .catch(() => null);
+  return mePromise;
+};
+
+export const logout = async () => {
+  await fetch('/api/auth/logout', { method: 'POST' });
+  location.reload();
+};
+
+/** 로그인 후 지금 페이지로 돌아오는 로그인 화면 주소 */
+export const loginUrl = () => `/login.html?next=${encodeURIComponent(location.pathname + location.search)}`;
+
+/** 상단 오른쪽 로그인 영역: 로그인 전엔 "로그인" 버튼, 후엔 "별명 · 로그아웃" */
+export const renderAuthBox = async (el) => {
+  const user = await getMe();
+  if (!user) {
+    const a = document.createElement('a');
+    a.className = 'btn';
+    a.href = loginUrl();
+    a.textContent = '로그인';
+    el.replaceChildren(a);
+    return;
+  }
+  const name = document.createElement('span');
+  name.className = 'auth-name';
+  name.textContent = user.nickname;
+  name.title = `아이디: ${user.username}`;
+  const out = document.createElement('button');
+  out.className = 'btn';
+  out.type = 'button';
+  out.textContent = '로그아웃';
+  out.addEventListener('click', logout);
+  el.replaceChildren(name, out);
+};

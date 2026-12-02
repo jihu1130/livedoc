@@ -14,7 +14,9 @@ public interface DocUpdateRepository extends JpaRepository<DocUpdate, Long> {
 
     long countByRoomId(String roomId);
 
-    boolean existsByRoomId(String roomId);
+    /** 기록이 있는 모든 방 ID (문서 목록이 생기기 전 데이터 이전용) */
+    @Query("select distinct u.roomId from DocUpdate u")
+    List<String> findAllRoomIds();
 
     /** 방에서 id가 maxId 이하인 업데이트 삭제 (스냅샷에 포함된 기록 정리) */
     @Modifying

@@ -2,11 +2,22 @@
 
 export const ROOM_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** 새 문서 코드: 10자리 영문·숫자 */
-export const newRoomId = () => crypto.randomUUID().replaceAll('-', '').slice(0, 10);
-
 /** 문서 주소 */
 export const docUrl = (roomId) => `/doc/${roomId}`;
+
+/** 서버에 새 문서를 만들고 코드를 받는다 */
+export const createDoc = async () => {
+  const res = await fetch('/api/docs', { method: 'POST' });
+  if (!res.ok) throw new Error('문서를 만들지 못했습니다.');
+  return (await res.json()).roomId;
+};
+
+/** 있는 문서인지 서버에 확인 */
+export const docExists = async (roomId) => {
+  const res = await fetch(`/api/docs/${roomId}/exists`);
+  if (!res.ok) throw new Error('확인하지 못했습니다.');
+  return (await res.json()).exists;
+};
 
 /**
  * 입력값에서 문서 코드 추출. 코드만 넣어도, 공유받은 링크 전체를 붙여넣어도 된다.

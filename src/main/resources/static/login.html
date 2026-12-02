@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>로그인 · LiveDoc</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="home">
+  <main class="hero">
+    <a class="hero-brand home-link" href="/">
+      <span class="logo big">L</span>
+      <h1>LiveDoc</h1>
+    </a>
+
+    <section class="card auth-card">
+      <div class="tabs" role="tablist">
+        <button class="tab active" id="tab-login" type="button" role="tab">로그인</button>
+        <button class="tab" id="tab-signup" type="button" role="tab">회원가입</button>
+      </div>
+
+      <form class="auth-form" id="auth-form" autocomplete="on" novalidate>
+        <label>
+          <span>아이디</span>
+          <input id="username" name="username" type="text" autocomplete="username" placeholder="영문·숫자 3~20자" required>
+        </label>
+        <label class="signup-only" hidden>
+          <span>별명 <small>(선택 · 비우면 아이디)</small></span>
+          <input id="nickname" name="nickname" type="text" autocomplete="nickname" maxlength="20" placeholder="다른 사람에게 보일 이름">
+        </label>
+        <label>
+          <span>비밀번호</span>
+          <input id="password" name="password" type="password" autocomplete="current-password" placeholder="8자 이상" required>
+        </label>
+        <p class="error" id="auth-error" role="alert"></p>
+        <button class="btn primary large" id="submit" type="submit">로그인</button>
+      </form>
+    </section>
+    <p class="back"><a href="/">← 처음 화면으로</a></p>
+  </main>
+
+  <script type="module" src="/js/login.js"></script>
+</body>
+</html>
