@@ -25,6 +25,12 @@ public class DocService {
         return repository.save(new DocUpdate(roomId, data)).getId();
     }
 
+    /** 저장된 기록이 하나라도 있으면 존재하는 문서 */
+    @Transactional(readOnly = true)
+    public boolean exists(String roomId) {
+        return repository.existsByRoomId(roomId);
+    }
+
     @Transactional(readOnly = true)
     public long count(String roomId) {
         return repository.countByRoomId(roomId);
