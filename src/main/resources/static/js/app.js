@@ -10,11 +10,29 @@ const ws = new WebSocket(`ws://${location.host}/ws`);
 ws.binaryType = 'arraybuffer';
 ws.onopen = () => status.textContent = '연결됨';
 ws.onclose = () => status.textContent = '연결 끊김';
-ws.onmessage = (e) => Y.applyUpdate(doc, new Uint8Array(e.data), 'remote');
+// 서버로 보내는 메시지 = [종류 1바이트] + [Yjs 데이터]
+const TYPE_UPDATE = 0;
+const TYPE_SNAPSHOT = 1;
+const send = (type, data) => {
+  if (ws.readyState !== WebSocket.OPEN) return;
+  const msg = new Uint8Array(data.length + 1);
+  msg[0] = type;
+  msg.set(data, 1);
+  ws.send(msg);
+};
+
+ws.onmessage = (e) => {
+  if (typeof e.data === 'string') {
+    // 서버의 스냅샷 요청: 현재 문서 전체를 하나의 업데이트로 만들어 전송
+    if (e.data === 'snapshot') send(TYPE_SNAPSHOT, Y.encodeStateAsUpdate(doc));
+    return;
+  }
+  Y.applyUpdate(doc, new Uint8Array(e.data), 'remote');
+};
 
 // 2) 내 변경사항을 서버로 전송
 doc.on('update', (update, origin) => {
-  if (origin !== 'remote' && ws.readyState === WebSocket.OPEN) ws.send(update);
+  if (origin !== 'remote') send(TYPE_UPDATE, update);
 });
 
 // 3) textarea 입력 -> Y.Text (앞/뒤 공통 부분을 뺀 차이만 반영)
