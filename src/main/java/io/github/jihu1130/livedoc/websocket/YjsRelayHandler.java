@@ -1,4 +1,4 @@
-package io.github.jihu1130.livedoc;
+package io.github.jihu1130.livedoc.websocket;
 
 import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.CloseStatus;

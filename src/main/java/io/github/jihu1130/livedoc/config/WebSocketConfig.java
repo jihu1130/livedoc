@@ -1,5 +1,6 @@
-package io.github.jihu1130.livedoc;
+package io.github.jihu1130.livedoc.config;
 
+import io.github.jihu1130.livedoc.websocket.YjsRelayHandler;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.socket.config.annotation.EnableWebSocket;
 import org.springframework.web.socket.config.annotation.WebSocketConfigurer;

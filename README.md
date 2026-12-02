@@ -30,11 +30,16 @@
 ```
 src/main/java/io/github/jihu1130/livedoc/
 ├── LivedocApplication.java   # 진입점
-├── WebSocketConfig.java      # /ws 엔드포인트 등록
-└── YjsRelayHandler.java      # 업데이트 중계 + 히스토리 보관
+├── config/
+│   └── WebSocketConfig.java  # /ws 엔드포인트 등록
+└── websocket/
+    └── YjsRelayHandler.java  # 업데이트 중계 + 히스토리 보관
 src/main/resources/
 ├── application.yaml          # 포트 8081
-└── static/index.html         # 메모장 UI (Yjs는 esm.sh CDN에서 로드)
+└── static/
+    ├── index.html            # 메모장 화면
+    ├── css/style.css         # 스타일
+    └── js/app.js             # Yjs 동기화 로직 (Yjs는 esm.sh CDN에서 로드)
 ```
 
 ## 한계
