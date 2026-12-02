@@ -1,0 +1,5 @@
+spring:
+  application:
+    name: livedoc
+server:
+  port: 8081
