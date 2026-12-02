@@ -2,13 +2,41 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>LiveDoc</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css">
   <link rel="stylesheet" href="/css/style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "yjs": "https://esm.sh/yjs@13.6.33",
+      "quill": "https://esm.sh/quill@2.0.3",
+      "quill-cursors": "https://esm.sh/quill-cursors@4.3.0",
+      "y-quill": "https://esm.sh/y-quill@1.0.0?external=yjs,quill,quill-cursors",
+      "y-protocols/awareness": "https://esm.sh/y-protocols@1.0.7/awareness?external=yjs"
+    }
+  }
+  </script>
 </head>
 <body>
-  <h2>LiveDoc 실시간 메모장</h2>
-  <div id="status">연결 중...</div>
-  <textarea id="editor" placeholder="여기에 입력하세요"></textarea>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">L</span>
+      <span class="title">LiveDoc</span>
+      <span class="room" id="room-id" title="문서 ID"></span>
+    </div>
+    <div class="users" id="users" aria-label="접속자"></div>
+    <button class="me" id="me" type="button" title="내 이름 바꾸기"><span class="avatar"></span><span class="name"></span></button>
+    <div class="status" id="status"><span class="dot"></span><span class="label">연결 중...</span></div>
+    <button class="btn" id="copy-link" type="button">링크 복사</button>
+    <button class="btn primary" id="new-doc" type="button">+ 새 문서</button>
+  </header>
+
+  <main class="page">
+    <div id="editor"></div>
+  </main>
+
+  <div class="toast" id="toast" role="status"></div>
 
   <script type="module" src="/js/app.js"></script>
 </body>
