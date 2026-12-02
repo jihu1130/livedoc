@@ -9,8 +9,15 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 @Configuration
 @EnableWebSocket
 public class WebSocketConfig implements WebSocketConfigurer {
+
+    private final YjsRelayHandler yjsRelayHandler;
+
+    public WebSocketConfig(YjsRelayHandler yjsRelayHandler) {
+        this.yjsRelayHandler = yjsRelayHandler;
+    }
+
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-        registry.addHandler(new YjsRelayHandler(), "/ws").setAllowedOrigins("*");
+        registry.addHandler(yjsRelayHandler, "/ws").setAllowedOrigins("*");
     }
 }
