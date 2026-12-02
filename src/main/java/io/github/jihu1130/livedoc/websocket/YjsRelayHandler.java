@@ -27,6 +27,7 @@ import java.util.regex.Pattern;
  * 서버 → 브라우저 텍스트 메시지
  * - "snapshot"        : 스냅샷을 만들어 보내달라는 요청
  * - "awareness-query" : 새 접속자가 들어왔으니 내 상태를 다시 보내달라는 요청
+ * - "synced"          : 저장된 내용을 모두 보냈다는 알림
  * - "leave:{clientId}": 해당 접속자가 나갔으니 커서·목록에서 지우라는 알림
  * <p>
  * 방의 기록이 SNAPSHOT_THRESHOLD 건 이상 쌓이면 방금 변경을 보낸 접속자에게 스냅샷을 요청한다.
@@ -42,6 +43,8 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
     private static final Pattern ROOM_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     private static final String ROOM_ATTR = "room";
     private static final String CLIENT_ID_ATTR = "yjsClientId";
+    /** 없는 문서로 접속했을 때의 종료 코드 (4000번대는 애플리케이션 정의용) */
+    private static final CloseStatus DOC_NOT_FOUND = new CloseStatus(4404, "document not found");
 
     private final DocService docService;
     private final Map<String, Room> rooms = new ConcurrentHashMap<>();
@@ -57,6 +60,11 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
             session.close(CloseStatus.BAD_DATA.withReason("invalid room id"));
             return;
         }
+        if (!docService.exists(roomId)) {
+            // 만들지 않은 문서는 주소만으로 생기지 않도록 거부
+            session.close(DOC_NOT_FOUND);
+            return;
+        }
         Room room = rooms.computeIfAbsent(roomId, Room::new);
         session.getAttributes().put(ROOM_ATTR, room);
 
@@ -64,6 +72,8 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
             for (byte[] update : docService.loadAll(room.id)) {
                 session.sendMessage(withType(TYPE_UPDATE, update));
             }
+            // 저장된 내용을 다 보냈음을 알림 (브라우저는 이후에 처음 제목 설정 등을 한다)
+            session.sendMessage(new TextMessage("synced"));
             room.sessions.add(session);
             // 기존 접속자들에게 자기 상태(이름·커서)를 다시 보내달라고 요청 → 새 접속자가 목록을 바로 받음
             broadcast(room, session, new TextMessage("awareness-query"));
@@ -126,15 +136,6 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
             // 창을 그냥 닫거나 연결이 끊겨도 남은 사람 화면에서 커서·이름이 바로 사라지도록 알림
             Object clientId = session.getAttributes().get(CLIENT_ID_ATTR);
             if (clientId != null) broadcast(room, null, new TextMessage("leave:" + clientId));
-        }
-    }
-
-    /** 지금 접속자가 있는 방인지 (아직 아무것도 입력하지 않은 새 문서도 포함) */
-    public boolean isActive(String roomId) {
-        Room room = rooms.get(roomId);
-        if (room == null) return false;
-        synchronized (room) {
-            return !room.sessions.isEmpty();
         }
     }
 

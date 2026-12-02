@@ -1,39 +1,66 @@
 package io.github.jihu1130.livedoc.doc;
 
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class DocService {
 
-    private final DocUpdateRepository repository;
+    private final DocUpdateRepository updates;
+    private final DocumentRepository documents;
 
-    public DocService(DocUpdateRepository repository) {
-        this.repository = repository;
+    public DocService(DocUpdateRepository updates, DocumentRepository documents) {
+        this.updates = updates;
+        this.documents = documents;
+    }
+
+    /** 새 문서 만들기. 겹치지 않는 10자리 코드를 서버에서 만든다 */
+    @Transactional
+    public String create(Long ownerId) {
+        String roomId;
+        do {
+            roomId = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        } while (documents.existsById(roomId));
+        documents.save(new Document(roomId, ownerId));
+        return roomId;
+    }
+
+    @Transactional(readOnly = true)
+    public boolean exists(String roomId) {
+        return documents.existsById(roomId);
+    }
+
+    /**
+     * 문서 목록이 생기기 전에 저장된 기록(방)도 문서로 등록.
+     * 서버 시작 시 한 번 실행되며, 이미 등록된 방은 건너뛴다.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    @Transactional
+    public void registerLegacyRooms() {
+        for (String roomId : updates.findAllRoomIds()) {
+            if (!documents.existsById(roomId)) documents.save(new Document(roomId, null));
+        }
     }
 
     @Transactional(readOnly = true)
     public List<byte[]> loadAll(String roomId) {
-        return repository.findAllByRoomIdOrderByIdAsc(roomId).stream().map(DocUpdate::getData).toList();
+        return updates.findAllByRoomIdOrderByIdAsc(roomId).stream().map(DocUpdate::getData).toList();
     }
 
     /** 업데이트 1건 저장 후 id 반환 */
     @Transactional
     public Long save(String roomId, byte[] data) {
-        return repository.save(new DocUpdate(roomId, data)).getId();
-    }
-
-    /** 저장된 기록이 하나라도 있으면 존재하는 문서 */
-    @Transactional(readOnly = true)
-    public boolean exists(String roomId) {
-        return repository.existsByRoomId(roomId);
+        return updates.save(new DocUpdate(roomId, data)).getId();
     }
 
     @Transactional(readOnly = true)
     public long count(String roomId) {
-        return repository.countByRoomId(roomId);
+        return updates.countByRoomId(roomId);
     }
 
     /**
@@ -43,7 +70,7 @@ public class DocService {
      */
     @Transactional
     public void replaceWithSnapshot(String roomId, Long maxId, byte[] snapshot) {
-        repository.deleteUpTo(roomId, maxId);
-        repository.save(new DocUpdate(roomId, snapshot));
+        updates.deleteUpTo(roomId, maxId);
+        updates.save(new DocUpdate(roomId, snapshot));
     }
 }

@@ -8,21 +8,41 @@ import {
   applyAwarenessUpdate,
   removeAwarenessStates,
 } from 'y-protocols/awareness';
-import { newRoomId, docUrl, parseRoomId } from './room.js';
+import { docExists, parseRoomId } from './room.js';
 import { recentDocs } from './recent.js';
+import { getMe, renderAuthBox } from './auth.js';
 
 Quill.register('modules/cursors', QuillCursors);
 
+/** 없는 문서: 편집 화면 대신 안내를 보여주고 멈춘다 */
+const showNotFound = () => {
+  document.querySelector('main.page').outerHTML = `
+    <main class="not-found">
+      <h2>문서를 찾을 수 없습니다</h2>
+      <p>주소나 문서 코드를 다시 확인하세요. 새 문서는 처음 화면에서 만들 수 있습니다.</p>
+      <a class="btn primary large" href="/">처음 화면으로</a>
+    </main>`;
+  for (const id of ['users', 'me', 'status', 'copy-link', 'room-id']) document.getElementById(id)?.remove();
+};
+
 // ---------- 문서(방) 코드 ----------
-// 주소 /doc/{문서 코드} 로 문서를 구분. 코드가 이상하면 첫 화면으로
+// 주소 /doc/{문서 코드} 로 문서를 구분. 만들지 않은 문서는 열 수 없다
 const roomId = parseRoomId(location.pathname);
 if (!roomId) {
   location.replace('/');
   throw new Error('invalid document code');
 }
+renderAuthBox(document.getElementById('auth-box'));
+if (!(await docExists(roomId).catch(() => true))) { // 확인 실패(서버 끊김 등)면 일단 연결을 시도
+  showNotFound();
+  throw new Error('document not found');
+}
 const roomIdEl = document.getElementById('room-id');
 roomIdEl.textContent = roomId;
-document.title = `LiveDoc · ${roomId}`;
+
+// 첫 화면에서 정한 제목 (?title=...). 저장된 내용을 다 받은 뒤 제목이 비어 있으면 넣는다
+const initialTitle = new URLSearchParams(location.search).get('title')?.trim().slice(0, 100) || '';
+if (location.search) history.replaceState(null, '', location.pathname);
 
 // ---------- 알림 ----------
 const toastEl = document.getElementById('toast');
@@ -54,8 +74,9 @@ roomIdEl.addEventListener('click', async () => {
 });
 
 document.getElementById('new-doc').addEventListener('click', () => {
+  // 새 탭의 첫 화면이 문서를 만들고 바로 이동한다 (/?new=1)
   // noopener: 새 탭이 이 탭의 최근 문서 기록(sessionStorage)을 물려받지 않도록
-  window.open(docUrl(newRoomId()), '_blank', 'noopener');
+  window.open('/?new=1', '_blank', 'noopener');
 });
 
 // ---------- 에디터 ----------
@@ -84,15 +105,62 @@ const awareness = new Awareness(doc);
 // Quill <-> Y.Text 양방향 연결(서식 포함) + 내 커서 위치를 awareness로 공유
 new QuillBinding(ytext, quill, awareness);
 
+// ---------- 문서 제목 ----------
+// 제목도 Y.Text로 저장해서 내용처럼 실시간 동기화·DB 저장된다
+const ytitle = doc.getText('title');
+const titleInput = document.getElementById('doc-title');
+
+const shownTitle = () => ytitle.toString().trim() || '제목 없는 문서';
+const updatePageTitle = () => { document.title = `${shownTitle()} · LiveDoc`; };
+updatePageTitle();
+
+// 입력창 → Y.Text: 앞뒤 같은 부분을 뺀 차이만 반영 (동시에 고쳐도 서로 덮어쓰지 않음)
+titleInput.addEventListener('input', () => {
+  const oldText = ytitle.toString();
+  const newText = titleInput.value;
+  let start = 0;
+  while (start < oldText.length && start < newText.length && oldText[start] === newText[start]) start++;
+  let oldEnd = oldText.length;
+  let newEnd = newText.length;
+  while (oldEnd > start && newEnd > start && oldText[oldEnd - 1] === newText[newEnd - 1]) { oldEnd--; newEnd--; }
+  doc.transact(() => {
+    if (oldEnd > start) ytitle.delete(start, oldEnd - start);
+    if (newEnd > start) ytitle.insert(start, newText.slice(start, newEnd));
+  });
+});
+// 제목 입력 후 Enter → 본문으로
+titleInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.isComposing) {
+    e.preventDefault();
+    quill.focus();
+  }
+});
+
+// Y.Text → 입력창 (다른 사람이 고친 경우). 내 커서 위치는 유지
+ytitle.observe((event) => {
+  updatePageTitle();
+  if (!event.transaction.origin) return; // 내가 입력한 변경은 이미 화면에 있음
+  const focused = document.activeElement === titleInput;
+  const sel = focused && [titleInput.selectionStart, titleInput.selectionEnd]
+    .map((i) => Y.createRelativePositionFromTypeIndex(ytitle, i));
+  titleInput.value = ytitle.toString();
+  if (sel) {
+    const [a, b] = sel.map((r) => Y.createAbsolutePositionFromRelativePosition(r, doc)?.index ?? 0);
+    titleInput.setSelectionRange(a, b);
+  }
+});
+
 // ---------- 최근 문서 기록 (첫 화면에 표시) ----------
-// 제목은 문서 첫 줄. 내용이 바뀌면 잠시 뒤 갱신
-const docTitle = () => quill.getText().split('\n')[0].trim().slice(0, 60);
+// 제목이 없으면 본문 첫 줄. 바뀌면 잠시 뒤 갱신
+const recentTitle = () => ytitle.toString().trim() || quill.getText().split('\n')[0].trim().slice(0, 60);
 recentDocs.touch(roomId, '');
 let recentTimer;
-quill.on('text-change', () => {
+const touchRecent = () => {
   clearTimeout(recentTimer);
-  recentTimer = setTimeout(() => recentDocs.touch(roomId, docTitle()), 1000);
-});
+  recentTimer = setTimeout(() => recentDocs.touch(roomId, recentTitle()), 1000);
+};
+quill.on('text-change', touchRecent);
+ytitle.observe(touchRecent);
 
 // ---------- 내 정보 (이름·색) ----------
 // 들어올 때마다 "형용사 + 동물" 이름과 색을 정하고, 같은 방 사람과 겹치지 않게 한다.
@@ -133,25 +201,36 @@ const pickIdentity = (others) => {
   return { name, color };
 };
 
+// 로그인했으면 별명을 그대로 쓰고(member), 아니면 "형용사 + 동물" 이름을 쓴다.
 // joinedAt: 이름·색이 겹치면 늦게 들어온 사람이 바꾼다 (같으면 clientId가 큰 쪽)
-let me = { ...pickIdentity([]), joinedAt: Date.now() };
+const account = await getMe();
+let me = { ...pickIdentity([]), joinedAt: Date.now(), member: !!account };
+if (account) me.name = account.nickname;
 awareness.setLocalStateField('user', me); // y-quill이 user.name / user.color 로 커서를 그림
 
-const outranksMe = (u) => u.joinedAt < me.joinedAt || (u.joinedAt === me.joinedAt && u.clientId < doc.clientID);
+// 겹칠 때 누가 양보하나: 회원 이름이 손님보다 우선, 그다음은 먼저 들어온 사람
+const outranksMe = (u) => {
+  if (!!u.member !== me.member) return !!u.member;
+  return u.joinedAt < me.joinedAt || (u.joinedAt === me.joinedAt && u.clientId < doc.clientID);
+};
 
-/** 먼저 들어온 사람과 이름이나 색이 겹치면 새로 고른다 */
+/** 우선순위가 높은 사람과 겹치면 새로 고른다. 회원은 별명을 유지하고 색만 바꾼다 */
 const resolveConflicts = () => {
   const others = otherUsers();
-  const animalOf = (name) => name.split(' ').slice(1).join(' ');
-  // 동물이 남아 있는 동안은 동물도 안 겹치게 (다 쓰면 이름 전체만 비교)
-  const animalsLeft = ANIMALS.some((a) => !others.some((u) => animalOf(u.name) === a));
-  const clash = others.some((u) => outranksMe(u) && (
-    u.name === me.name
-    || u.color === me.color
-    || (animalsLeft && animalOf(u.name) === animalOf(me.name))
-  ));
-  if (!clash) return;
-  me = { ...me, ...pickIdentity(others) };
+  const ranked = others.filter(outranksMe);
+  if (me.member) {
+    if (!ranked.some((u) => u.color === me.color)) return;
+    me = { ...me, color: pickIdentity(others).color };
+  } else {
+    const animalOf = (name) => name.split(' ').slice(1).join(' ');
+    // 동물이 남아 있는 동안은 동물도 안 겹치게 (다 쓰면 이름 전체만 비교)
+    const animalsLeft = ANIMALS.some((a) => !others.some((u) => animalOf(u.name) === a));
+    const clash = ranked.some((u) => u.name === me.name
+      || u.color === me.color
+      || (animalsLeft && animalOf(u.name) === animalOf(me.name)));
+    if (!clash) return;
+    me = { ...me, ...pickIdentity(others) };
+  }
   awareness.setLocalStateField('user', me);
   renderMe();
 };
@@ -174,8 +253,13 @@ const renderMe = () => {
   meBtn.querySelector('.name').textContent = me.name;
 };
 renderMe();
+if (me.member) {
+  meBtn.disabled = true;
+  meBtn.title = `로그인한 별명 (${account.username})`;
+}
 
 meBtn.addEventListener('click', () => {
+  if (me.member) return;
   const name = prompt('표시할 이름을 입력하세요', me.name)?.trim();
   if (!name || name === me.name) return;
   if (otherUsers().some((u) => u.name === name)) {
@@ -321,7 +405,11 @@ ws.onopen = () => {
   setStatus('online', '연결됨');
   sendMyAwareness(); // 연결 전에 정한 이름·색을 알림
 };
-ws.onclose = () => {
+ws.onclose = (e) => {
+  if (e.code === 4404) { // 서버: 없는 문서
+    showNotFound();
+    return;
+  }
   setStatus('offline', '연결 끊김');
   // 끊기면 다른 사람 커서·목록은 더 이상 갱신되지 않으므로 지움
   const others = [...awareness.getStates().keys()].filter((id) => id !== doc.clientID);
@@ -330,7 +418,14 @@ ws.onclose = () => {
 
 ws.onmessage = (e) => {
   if (typeof e.data === 'string') {
-    if (e.data === 'snapshot') {
+    if (e.data === 'synced') {
+      // 저장된 내용을 다 받음: 입력창에 제목 표시, 첫 화면에서 정한 제목이 있으면 설정
+      titleInput.value = ytitle.toString();
+      if (initialTitle && ytitle.length === 0) {
+        ytitle.insert(0, initialTitle);
+        titleInput.value = initialTitle;
+      }
+    } else if (e.data === 'snapshot') {
       // 스냅샷 요청: 현재 문서 전체를 하나의 업데이트로 만들어 전송
       send(TYPE_SNAPSHOT, Y.encodeStateAsUpdate(doc));
     } else if (e.data === 'awareness-query') {

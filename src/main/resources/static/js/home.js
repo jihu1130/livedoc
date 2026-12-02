@@ -1,13 +1,41 @@
-import { newRoomId, docUrl, parseRoomId } from './room.js';
+import { docUrl, createDoc, docExists, parseRoomId } from './room.js';
 import { recentDocs } from './recent.js';
+import { renderAuthBox } from './auth.js';
+
+renderAuthBox(document.getElementById('auth-box'));
+
+const params = new URLSearchParams(location.search);
 
 // 예전 주소(/?room=xxx)로 들어오면 새 주소로 이동
-const legacy = new URLSearchParams(location.search).get('room');
+const legacy = params.get('room');
 if (legacy && parseRoomId(legacy)) location.replace(docUrl(legacy));
 
+/** 문서를 만들고 이동. 처음 제목은 문서 화면이 받아서 설정한다 */
+const createAndOpen = async (title) => {
+  const roomId = await createDoc();
+  const query = title ? `?title=${encodeURIComponent(title)}` : '';
+  location.replace(docUrl(roomId) + query);
+};
+
+// 문서 화면의 "+ 새 문서" 버튼은 새 탭에서 /?new=1 을 연다 → 바로 만들고 이동
+if (params.get('new') === '1') {
+  createAndOpen('').catch(() => history.replaceState(null, '', '/'));
+}
+
 // ---------- 새 문서 ----------
-document.getElementById('create').addEventListener('click', () => {
-  location.href = docUrl(newRoomId());
+const createForm = document.getElementById('create-form');
+const createError = document.getElementById('create-error');
+createForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = createForm.querySelector('button');
+  btn.disabled = true;
+  createError.textContent = '';
+  try {
+    await createAndOpen(document.getElementById('new-title').value.trim());
+  } catch {
+    createError.textContent = '문서를 만들지 못했습니다. 잠시 후 다시 시도하세요.';
+    btn.disabled = false;
+  }
 });
 
 // ---------- 코드로 들어가기 ----------
@@ -31,9 +59,7 @@ form.addEventListener('submit', async (e) => {
   }
   submitBtn.disabled = true;
   try {
-    const res = await fetch(`/api/docs/${roomId}/exists`);
-    const { exists } = await res.json();
-    if (!exists) {
+    if (!(await docExists(roomId))) {
       showError(`"${roomId}" 문서를 찾을 수 없습니다. 코드를 다시 확인하세요.`);
       return;
     }
@@ -45,23 +71,53 @@ form.addEventListener('submit', async (e) => {
   }
 });
 
-// ---------- 최근 문서 ----------
-const recent = recentDocs.list();
-if (recent.length) {
-  const list = document.getElementById('recent-list');
-  list.replaceChildren(...recent.map(({ roomId, title, visitedAt }) => {
-    const li = document.createElement('li');
-    const a = document.createElement('a');
-    a.href = docUrl(roomId);
-    const name = document.createElement('span');
-    name.className = 'recent-title';
-    name.textContent = title || '제목 없는 문서';
-    const meta = document.createElement('span');
-    meta.className = 'recent-meta';
-    meta.textContent = `${roomId} · ${new Date(visitedAt).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}`;
-    a.append(name, meta);
-    li.append(a);
-    return li;
-  }));
-  document.getElementById('recent-card').hidden = false;
-}
+// ---------- 최근 문서 (페이지당 5개) ----------
+// 로그인했으면 계정에 저장된 목록, 아니면 이 탭의 목록
+const PAGE_SIZE = 5;
+const card = document.getElementById('recent-card');
+const heading = card.querySelector('h2');
+const list = document.getElementById('recent-list');
+const pager = document.getElementById('pager');
+const prevBtn = document.getElementById('prev');
+const nextBtn = document.getElementById('next');
+const pageInfo = document.getElementById('page-info');
+let page = 0;
+
+const recentItem = ({ roomId, title, visitedAt }) => {
+  const li = document.createElement('li');
+  const a = document.createElement('a');
+  a.href = docUrl(roomId);
+  const name = document.createElement('span');
+  name.className = 'recent-title';
+  name.textContent = title || '제목 없는 문서';
+  const meta = document.createElement('span');
+  meta.className = 'recent-meta';
+  meta.textContent = `${roomId} · ${new Date(visitedAt).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}`;
+  a.append(name, meta);
+  li.append(a);
+  return li;
+};
+
+const renderRecent = async () => {
+  prevBtn.disabled = nextBtn.disabled = true; // 불러오는 동안 연타 방지
+  try {
+    const result = await recentDocs.page(page, PAGE_SIZE);
+    // 지우거나 해서 마지막 페이지가 줄었으면 앞으로
+    if (result.items.length === 0 && page > 0) {
+      page = result.totalPages - 1;
+      return renderRecent();
+    }
+    card.hidden = result.items.length === 0;
+    heading.textContent = result.source === 'account' ? '내 최근 문서' : '최근 문서';
+    list.replaceChildren(...result.items.map(recentItem));
+    pager.hidden = result.totalPages <= 1;
+    pageInfo.textContent = `${page + 1} / ${result.totalPages}`;
+    prevBtn.disabled = page === 0;
+    nextBtn.disabled = page >= result.totalPages - 1;
+  } catch {
+    card.hidden = true;
+  }
+};
+prevBtn.addEventListener('click', () => { page -= 1; renderRecent(); });
+nextBtn.addEventListener('click', () => { page += 1; renderRecent(); });
+renderRecent();
