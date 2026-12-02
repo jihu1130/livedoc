@@ -129,6 +129,15 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
         }
     }
 
+    /** 지금 접속자가 있는 방인지 (아직 아무것도 입력하지 않은 새 문서도 포함) */
+    public boolean isActive(String roomId) {
+        Room room = rooms.get(roomId);
+        if (room == null) return false;
+        synchronized (room) {
+            return !room.sessions.isEmpty();
+        }
+    }
+
     /** 같은 방에서 except를 뺀 모든 접속자에게 전송 */
     private static void broadcast(Room room, WebSocketSession except, WebSocketMessage<?> message) throws IOException {
         for (WebSocketSession s : room.sessions) {

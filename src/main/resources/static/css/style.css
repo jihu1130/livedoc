@@ -145,13 +145,107 @@ body {
 .me:hover { background: var(--bg); }
 .me .avatar { width: 24px; height: 24px; border: none; font-size: 11px; }
 
-/* 다른 사람 커서 이름표: 항상 보이도록 */
-.ql-cursor .ql-cursor-flag {
-  visibility: visible !important;
-  opacity: 1 !important;
-  font-family: inherit;
-}
 
 @media (max-width: 640px) {
   .me .name, .room { display: none; }
 }
+
+/* 다른 사람 커서: 입력 중일 때만 이름표·선택 영역을 보여주고, 평소엔 얇은 세로선만 */
+.ql-cursor .ql-cursor-flag { font-family: inherit; }
+.ql-cursor .ql-cursor-flag { transition: none !important; }
+.ql-cursor.typing .ql-cursor-flag {
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+/* display:none 대신 visibility로 숨겨야 quill-cursors가 이름표 너비를 제대로 잰다 */
+.ql-cursor:not(.typing) .ql-cursor-flag {
+  visibility: hidden !important;
+  opacity: 0 !important;
+}
+.ql-cursor:not(.typing) .ql-cursor-selection-block { display: none; }
+
+/* 다른 사람 마우스 포인터 */
+.pointer-layer {
+  position: fixed; /* 페이지 전체 위에 표시 */
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 100;
+}
+.remote-pointer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transition: transform 80ms linear;
+}
+.remote-pointer svg { display: block; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .25)); }
+.remote-pointer .label {
+  position: absolute;
+  left: 14px;
+  top: 16px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: .9;
+}
+
+/* ---------- 에디터 상단: 홈 링크, 문서 코드 버튼 ---------- */
+.home-link { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
+button.room { border: none; cursor: pointer; }
+button.room:hover { color: var(--text); }
+
+/* ---------- 첫 화면 ---------- */
+body.home {
+  min-height: 100vh;
+  background: radial-gradient(1200px 600px at 50% -10%, #e0e7ff 0%, var(--bg) 60%);
+}
+.hero { max-width: 460px; margin: 0 auto; padding: 72px 20px 48px; }
+.hero-brand { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.hero-brand h1 { margin: 0; font-size: 32px; }
+.logo.big { width: 44px; height: 44px; border-radius: 12px; font-size: 22px; }
+.tagline { margin: 12px 0 32px; text-align: center; color: var(--muted); }
+
+.card {
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+.card + .card { margin-top: 16px; }
+.card h2 { margin: 0 0 4px; font-size: 17px; }
+.card .hint { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+
+.btn.large { padding: 10px 16px; font-size: 15px; border-radius: 10px; }
+#create { width: 100%; }
+
+.divider { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--muted); font-size: 13px; }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+
+.join { display: flex; gap: 8px; }
+.join input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font: inherit;
+  font-family: ui-monospace, Consolas, monospace;
+}
+.join input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+.join input.invalid { border-color: var(--err); }
+.join .btn:disabled { opacity: .6; cursor: wait; }
+.error { min-height: 1em; margin: 8px 0 0; color: var(--err); font-size: 13px; }
+.error:empty { display: none; }
+
+.recent ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.recent li a {
+  display: flex; flex-direction: column; gap: 2px;
+  margin: 0 -10px; padding: 8px 10px; border-radius: 8px;
+  color: inherit; text-decoration: none;
+}
+.recent li a:hover { background: var(--bg); }
+.recent-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-meta { color: var(--muted); font-size: 12px; font-family: ui-monospace, Consolas, monospace; }

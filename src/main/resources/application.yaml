@@ -5,6 +5,11 @@ spring:
     url: jdbc:h2:file:./data/livedoc
     username: sa
     password:
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          no-cache: true   # 브라우저가 매번 최신 JS·CSS인지 확인 (업데이트 후 옛 파일이 쓰이지 않도록)
   jpa:
     hibernate:
       ddl-auto: update
