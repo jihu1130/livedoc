@@ -5,26 +5,31 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.BinaryWebSocketHandler;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.ByteBuffer;
-import java.util.Set;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 /**
- * Yjs 중계 서버.
+ * Yjs 중계 서버. 접속 주소 /ws/{roomId} 로 문서(방)를 구분한다.
  * <p>
- * 클라이언트 → 서버 (바이너리, 첫 바이트가 종류)
- * - 0 + update   : 일반 변경. DB에 저장하고 다른 클라이언트에 전달
- * - 1 + snapshot : 스냅샷. 요청 시점까지의 기록을 지우고 스냅샷 1건으로 교체
+ * 바이너리 메시지는 양방향 모두 [종류 1바이트] + [데이터]
+ * - 0 UPDATE    : 문서 변경. DB에 저장하고 같은 방의 다른 접속자에게 전달
+ * - 1 SNAPSHOT  : (브라우저 → 서버) 스냅샷. 요청 시점까지의 기록을 지우고 스냅샷 1건으로 교체
+ * - 2 AWARENESS : 커서 위치·이름 같은 접속자 상태. 저장하지 않고 같은 방에 전달만
  * <p>
- * 서버 → 클라이언트
- * - 바이너리     : Yjs 업데이트 그대로
- * - 텍스트 "snapshot" : 스냅샷을 만들어 보내달라는 요청
+ * 서버 → 브라우저 텍스트 메시지
+ * - "snapshot"        : 스냅샷을 만들어 보내달라는 요청
+ * - "awareness-query" : 새 접속자가 들어왔으니 내 상태를 다시 보내달라는 요청
+ * - "leave:{clientId}": 해당 접속자가 나갔으니 커서·목록에서 지우라는 알림
  * <p>
- * 기록이 SNAPSHOT_THRESHOLD 건 이상 쌓이면 방금 변경을 보낸 클라이언트에 스냅샷을 요청한다.
+ * 방의 기록이 SNAPSHOT_THRESHOLD 건 이상 쌓이면 방금 변경을 보낸 접속자에게 스냅샷을 요청한다.
  * (서버는 Yjs 데이터를 해석하지 못하므로 병합은 브라우저가 담당)
  */
 @Component
@@ -33,13 +38,13 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
     private static final int SNAPSHOT_THRESHOLD = 100;
     private static final byte TYPE_UPDATE = 0;
     private static final byte TYPE_SNAPSHOT = 1;
+    private static final byte TYPE_AWARENESS = 2;
+    private static final Pattern ROOM_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
+    private static final String ROOM_ATTR = "room";
+    private static final String CLIENT_ID_ATTR = "yjsClientId";
 
     private final DocService docService;
-    private final Set<WebSocketSession> sessions = ConcurrentHashMap.newKeySet();
-
-    /** 스냅샷을 요청한 클라이언트와, 요청 시점의 마지막 기록 id (스냅샷이 포함하는 범위) */
-    private WebSocketSession snapshotRequestedFrom;
-    private Long snapshotCoversUpTo;
+    private final Map<String, Room> rooms = new ConcurrentHashMap<>();
 
     public YjsRelayHandler(DocService docService) {
         this.docService = docService;
@@ -47,64 +52,129 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws IOException {
-        synchronized (this) {
-            for (byte[] update : docService.loadAll()) {
-                session.sendMessage(new BinaryMessage(update));
+        String roomId = roomIdFrom(session.getUri());
+        if (roomId == null) {
+            session.close(CloseStatus.BAD_DATA.withReason("invalid room id"));
+            return;
+        }
+        Room room = rooms.computeIfAbsent(roomId, Room::new);
+        session.getAttributes().put(ROOM_ATTR, room);
+
+        synchronized (room) {
+            for (byte[] update : docService.loadAll(room.id)) {
+                session.sendMessage(withType(TYPE_UPDATE, update));
             }
-            sessions.add(session);
+            room.sessions.add(session);
+            // 기존 접속자들에게 자기 상태(이름·커서)를 다시 보내달라고 요청 → 새 접속자가 목록을 바로 받음
+            broadcast(room, session, new TextMessage("awareness-query"));
         }
     }
 
     @Override
     protected void handleBinaryMessage(WebSocketSession sender, BinaryMessage message) throws IOException {
+        Room room = (Room) sender.getAttributes().get(ROOM_ATTR);
         ByteBuffer buf = message.getPayload();
-        if (!buf.hasRemaining()) return;
+        if (room == null || !buf.hasRemaining()) return;
         byte type = buf.get();
         byte[] data = new byte[buf.remaining()];
         buf.get(data);
 
-        synchronized (this) {
-            if (type == TYPE_UPDATE) {
-                handleUpdate(sender, data);
-            } else if (type == TYPE_SNAPSHOT) {
-                handleSnapshot(sender, data);
+        synchronized (room) {
+            switch (type) {
+                case TYPE_UPDATE -> handleUpdate(room, sender, data);
+                case TYPE_SNAPSHOT -> handleSnapshot(room, sender, data);
+                case TYPE_AWARENESS -> handleAwareness(room, sender, data);
+                default -> { /* 알 수 없는 종류는 무시 */ }
             }
         }
     }
 
-    private void handleUpdate(WebSocketSession sender, byte[] update) throws IOException {
-        Long id = docService.save(update);
-        for (WebSocketSession s : sessions) {
-            if (s != sender && s.isOpen()) {
-                s.sendMessage(new BinaryMessage(update));
-            }
-        }
+    private void handleUpdate(Room room, WebSocketSession sender, byte[] update) throws IOException {
+        Long id = docService.save(room.id, update);
+        broadcast(room, sender, withType(TYPE_UPDATE, update));
+
         // 기록이 많이 쌓였고 진행 중인 요청이 없으면 스냅샷 요청.
-        // 이 클라이언트는 id 이하의 기록을 모두 받은 상태이므로 스냅샷이 그 범위를 포함한다.
-        if (snapshotRequestedFrom == null && docService.count() >= SNAPSHOT_THRESHOLD) {
-            snapshotRequestedFrom = sender;
-            snapshotCoversUpTo = id;
+        // 이 접속자는 id 이하의 기록을 모두 받은 상태이므로 스냅샷이 그 범위를 포함한다.
+        if (room.snapshotRequestedFrom == null && docService.count(room.id) >= SNAPSHOT_THRESHOLD) {
+            room.snapshotRequestedFrom = sender;
+            room.snapshotCoversUpTo = id;
             sender.sendMessage(new TextMessage("snapshot"));
         }
     }
 
-    private void handleSnapshot(WebSocketSession sender, byte[] snapshot) {
-        if (sender != snapshotRequestedFrom) return; // 요청하지 않은 스냅샷은 무시
-        docService.replaceWithSnapshot(snapshotCoversUpTo, snapshot);
-        clearSnapshotRequest();
+    private void handleSnapshot(Room room, WebSocketSession sender, byte[] snapshot) {
+        if (sender != room.snapshotRequestedFrom) return; // 요청하지 않은 스냅샷은 무시
+        docService.replaceWithSnapshot(room.id, room.snapshotCoversUpTo, snapshot);
+        room.clearSnapshotRequest();
     }
 
-    private void clearSnapshotRequest() {
-        snapshotRequestedFrom = null;
-        snapshotCoversUpTo = null;
+    private void handleAwareness(Room room, WebSocketSession sender, byte[] update) throws IOException {
+        // 나갈 때 다른 사람 화면에서 지울 수 있도록 이 연결의 Yjs clientId를 기억
+        Long clientId = firstAwarenessClientId(update);
+        if (clientId != null) sender.getAttributes().putIfAbsent(CLIENT_ID_ATTR, clientId);
+        broadcast(room, sender, withType(TYPE_AWARENESS, update));
     }
 
     @Override
-    public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        synchronized (this) {
-            sessions.remove(session);
-            // 스냅샷을 보내기 전에 나간 경우, 다음 변경 때 다른 클라이언트에 다시 요청
-            if (session == snapshotRequestedFrom) clearSnapshotRequest();
+    public void afterConnectionClosed(WebSocketSession session, CloseStatus status) throws IOException {
+        Room room = (Room) session.getAttributes().get(ROOM_ATTR);
+        if (room == null) return;
+        synchronized (room) {
+            room.sessions.remove(session);
+            // 스냅샷을 보내기 전에 나간 경우, 다음 변경 때 다른 접속자에게 다시 요청
+            if (session == room.snapshotRequestedFrom) room.clearSnapshotRequest();
+            // 창을 그냥 닫거나 연결이 끊겨도 남은 사람 화면에서 커서·이름이 바로 사라지도록 알림
+            Object clientId = session.getAttributes().get(CLIENT_ID_ATTR);
+            if (clientId != null) broadcast(room, null, new TextMessage("leave:" + clientId));
         }
+    }
+
+    /** 같은 방에서 except를 뺀 모든 접속자에게 전송 */
+    private static void broadcast(Room room, WebSocketSession except, WebSocketMessage<?> message) throws IOException {
+        for (WebSocketSession s : room.sessions) {
+            if (s != except && s.isOpen()) {
+                s.sendMessage(message);
+            }
+        }
+    }
+
+    private static BinaryMessage withType(byte type, byte[] data) {
+        byte[] msg = new byte[data.length + 1];
+        msg[0] = type;
+        System.arraycopy(data, 0, msg, 1, data.length);
+        return new BinaryMessage(msg);
+    }
+
+    /**
+     * Awareness 업데이트의 첫 번째 clientId 추출.
+     * 형식(y-protocols): varUint(개수), [varUint(clientId), varUint(clock), varString(state)] ...
+     * 브라우저는 자기 상태만 보내므로 첫 번째가 곧 그 접속자의 clientId.
+     */
+    static Long firstAwarenessClientId(byte[] update) {
+        int[] pos = {0};
+        Long count = readVarUint(update, pos);
+        if (count == null || count < 1) return null;
+        return readVarUint(update, pos);
+    }
+
+    /** lib0 varUint: 7비트씩, 최상위 비트가 1이면 다음 바이트가 이어짐 */
+    private static Long readVarUint(byte[] buf, int[] pos) {
+        long num = 0;
+        int shift = 0;
+        while (pos[0] < buf.length && shift < 63) {
+            int b = buf[pos[0]++] & 0xFF;
+            num |= (long) (b & 0x7F) << shift;
+            if ((b & 0x80) == 0) return num;
+            shift += 7;
+        }
+        return null;
+    }
+
+    /** /ws/{roomId} 에서 roomId 추출. 형식이 맞지 않으면 null */
+    private static String roomIdFrom(URI uri) {
+        if (uri == null) return null;
+        String path = uri.getPath();
+        String id = path.substring(path.lastIndexOf('/') + 1);
+        return ROOM_ID.matcher(id).matches() ? id : null;
     }
 }
