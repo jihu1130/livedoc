@@ -5,9 +5,19 @@ export const ROOM_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 /** 문서 주소 */
 export const docUrl = (roomId) => `/doc/${roomId}`;
 
+/** 문서 종류: DOC 문서(워드), SHEET 스프레드시트(엑셀) */
+export const DOC_TYPES = {
+  DOC: { label: '문서', untitled: '제목 없는 문서' },
+  SHEET: { label: '스프레드시트', untitled: '제목 없는 스프레드시트' },
+};
+
 /** 서버에 새 문서를 만들고 코드를 받는다 */
-export const createDoc = async () => {
-  const res = await fetch('/api/docs', { method: 'POST' });
+export const createDoc = async (type = 'DOC') => {
+  const res = await fetch('/api/docs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type }),
+  });
   if (!res.ok) throw new Error('문서를 만들지 못했습니다.');
   return (await res.json()).roomId;
 };

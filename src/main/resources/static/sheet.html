@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LiveDoc</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "yjs": "https://esm.sh/yjs@13.6.33",
+      "y-protocols/awareness": "https://esm.sh/y-protocols@1.0.7/awareness?external=yjs"
+    }
+  }
+  </script>
+</head>
+<body class="sheet-body">
+  <header class="topbar">
+    <div class="brand">
+      <a class="home-link" href="/" title="처음 화면으로">
+        <span class="logo sheet-logo">L</span>
+        <span class="title">LiveDoc</span>
+      </a>
+      <button class="room" id="room-id" type="button" title="문서 코드 복사"></button>
+    </div>
+    <div class="users" id="users" aria-label="접속자"></div>
+    <button class="me" id="me" type="button" title="내 이름 바꾸기"><span class="avatar"></span><span class="name"></span></button>
+    <div class="status" id="status"><span class="dot"></span><span class="label">연결 중...</span></div>
+    <span class="role-badge" id="role-badge" hidden>보기 전용</span>
+    <button class="btn" id="share" type="button" hidden>공유</button>
+    <button class="btn" id="copy-link" type="button">링크 복사</button>
+    <button class="btn primary" id="new-doc" type="button">+ 새 스프레드시트</button>
+    <div class="auth-box" id="auth-box"></div>
+  </header>
+
+  <main class="page sheet-page">
+    <input class="doc-title" id="doc-title" type="text" maxlength="100" placeholder="제목 없는 스프레드시트" aria-label="스프레드시트 제목">
+
+    <div class="sheet-toolbar" id="sheet-toolbar" role="toolbar" aria-label="셀 서식">
+      <button type="button" data-style="bold" title="굵게 (Ctrl+B)"><b>B</b></button>
+      <button type="button" data-style="italic" title="기울임 (Ctrl+I)"><i>I</i></button>
+      <span class="sep"></span>
+      <button type="button" data-align="left" title="왼쪽 정렬">
+        <svg viewBox="0 0 16 16"><path d="M2 3h12M2 6.5h8M2 10h12M2 13.5h8"/></svg></button>
+      <button type="button" data-align="center" title="가운데 정렬">
+        <svg viewBox="0 0 16 16"><path d="M2 3h12M4 6.5h8M2 10h12M4 13.5h8"/></svg></button>
+      <button type="button" data-align="right" title="오른쪽 정렬">
+        <svg viewBox="0 0 16 16"><path d="M2 3h12M6 6.5h8M2 10h12M6 13.5h8"/></svg></button>
+      <span class="sep"></span>
+      <button type="button" id="undo" title="실행 취소 (Ctrl+Z)">↶</button>
+      <button type="button" id="redo" title="다시 실행 (Ctrl+Y)">↷</button>
+    </div>
+
+    <div class="formula-bar">
+      <span class="cell-name" id="cell-name">A1</span>
+      <span class="fx">fx</span>
+      <input id="formula" type="text" autocomplete="off" spellcheck="false" aria-label="셀 내용 (수식은 =로 시작)">
+    </div>
+
+    <div class="grid-wrap" id="grid-wrap">
+      <table class="grid" id="grid"></table>
+      <div class="sel-layer" id="sel-layer"></div>
+      <input class="cell-editor" id="cell-editor" type="text" autocomplete="off" spellcheck="false" aria-label="셀 입력">
+    </div>
+  </main>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script type="module" src="/js/sheet.js"></script>
+</body>
+</html>

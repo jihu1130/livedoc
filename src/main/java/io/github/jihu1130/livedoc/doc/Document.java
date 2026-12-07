@@ -19,6 +19,11 @@ public class Document {
     /** 만든 회원 id (로그인하지 않고 만들었으면 null → 권한을 바꿀 수 없고 누구나 편집) */
     private Long ownerId;
 
+    /** 문서 종류. 기존 문서는 DOC(워드)로 채워진다 */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10, columnDefinition = "varchar(10) default 'DOC' not null")
+    private DocType type = DocType.DOC;
+
     /** 링크만 아는 사람의 권한. 기존 문서는 EDIT로 채워진다 */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 10, columnDefinition = "varchar(10) default 'EDIT' not null")
@@ -30,9 +35,10 @@ public class Document {
     protected Document() {
     }
 
-    public Document(String roomId, Long ownerId) {
+    public Document(String roomId, Long ownerId, DocType type) {
         this.roomId = roomId;
         this.ownerId = ownerId;
+        this.type = type;
         this.createdAt = LocalDateTime.now();
     }
 
@@ -42,6 +48,10 @@ public class Document {
 
     public Long getOwnerId() {
         return ownerId;
+    }
+
+    public DocType getType() {
+        return type;
     }
 
     public LinkAccess getLinkAccess() {

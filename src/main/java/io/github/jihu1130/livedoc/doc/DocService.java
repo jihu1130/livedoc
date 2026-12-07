@@ -5,8 +5,12 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class DocService {
@@ -21,13 +25,25 @@ public class DocService {
 
     /** 새 문서 만들기. 겹치지 않는 10자리 코드를 서버에서 만든다 */
     @Transactional
-    public String create(Long ownerId) {
+    public String create(Long ownerId, DocType type) {
         String roomId;
         do {
             roomId = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
         } while (documents.existsById(roomId));
-        documents.save(new Document(roomId, ownerId));
+        documents.save(new Document(roomId, ownerId, type == null ? DocType.DOC : type));
         return roomId;
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<DocType> typeOf(String roomId) {
+        return documents.findById(roomId).map(Document::getType);
+    }
+
+    /** 여러 문서의 종류 (최근 문서 목록용). 없는 문서는 빠진다 */
+    @Transactional(readOnly = true)
+    public Map<String, DocType> typesOf(Collection<String> roomIds) {
+        return documents.findAllById(roomIds).stream()
+                .collect(Collectors.toMap(Document::getRoomId, Document::getType));
     }
 
     @Transactional(readOnly = true)
@@ -43,7 +59,7 @@ public class DocService {
     @Transactional
     public void registerLegacyRooms() {
         for (String roomId : updates.findAllRoomIds()) {
-            if (!documents.existsById(roomId)) documents.save(new Document(roomId, null));
+            if (!documents.existsById(roomId)) documents.save(new Document(roomId, null, DocType.DOC));
         }
     }
 

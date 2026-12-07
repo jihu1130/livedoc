@@ -42,37 +42,6 @@
     <div id="editor"></div>
   </main>
 
-  <dialog class="share-dialog" id="share-dialog">
-    <form method="dialog" class="share-head">
-      <h2>공유 설정</h2>
-      <button class="icon-btn" type="submit" aria-label="닫기">×</button>
-    </form>
-
-    <section>
-      <h3>링크가 있는 사람</h3>
-      <p class="hint">문서 코드나 링크를 아는 사람이 할 수 있는 일입니다.</p>
-      <select id="link-access">
-        <option value="EDIT">누구나 편집</option>
-        <option value="VIEW">누구나 보기만 (편집은 등록된 회원만)</option>
-        <option value="NONE">등록된 회원만 열기</option>
-      </select>
-    </section>
-
-    <section>
-      <h3>회원 등록</h3>
-      <form class="member-form" id="member-form">
-        <input id="member-username" type="text" placeholder="회원 아이디" autocomplete="off" required>
-        <select id="member-role">
-          <option value="EDITOR">편집</option>
-          <option value="VIEWER">보기</option>
-        </select>
-        <button class="btn primary" type="submit">추가</button>
-      </form>
-      <p class="error" id="share-error"></p>
-      <ul class="members" id="members"></ul>
-    </section>
-  </dialog>
-
   <div class="toast" id="toast" role="status"></div>
 
   <script type="module" src="/js/app.js"></script>

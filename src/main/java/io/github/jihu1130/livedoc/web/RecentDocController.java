@@ -1,5 +1,7 @@
 package io.github.jihu1130.livedoc.web;
 
+import io.github.jihu1130.livedoc.doc.DocService;
+import io.github.jihu1130.livedoc.doc.DocType;
 import io.github.jihu1130.livedoc.user.RecentDoc;
 import io.github.jihu1130.livedoc.user.RecentDocService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -19,9 +21,11 @@ public class RecentDocController {
     private static final int MAX_PAGE_SIZE = 20;
 
     private final RecentDocService recentDocService;
+    private final DocService docService;
 
-    public RecentDocController(RecentDocService recentDocService) {
+    public RecentDocController(RecentDocService recentDocService, DocService docService) {
         this.recentDocService = recentDocService;
+        this.docService = docService;
     }
 
     record TouchRequest(String roomId, String title) {}
@@ -44,9 +48,11 @@ public class RecentDocController {
         if (userId == null) return ResponseEntity.status(401).build();
         size = Math.clamp(size, 1, MAX_PAGE_SIZE);
         Page<RecentDoc> result = recentDocService.list(userId, Math.max(page, 0), size);
+        Map<String, DocType> types = docService.typesOf(result.getContent().stream().map(RecentDoc::getRoomId).toList());
         return ResponseEntity.ok(Map.of(
                 "items", result.getContent().stream().map(r -> Map.of(
                         "roomId", r.getRoomId(),
+                        "type", types.getOrDefault(r.getRoomId(), DocType.DOC).name(),
                         "title", r.getTitle() == null ? "" : r.getTitle(),
                         "visitedAt", r.getVisitedAt().toString())).toList(),
                 "page", result.getNumber(),

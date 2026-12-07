@@ -15,11 +15,11 @@ const readTab = () => {
   }
 };
 
-const touchTab = (roomId, title) => {
+const touchTab = (roomId, title, type) => {
   const old = readTab();
   const prevTitle = old.find((d) => d.roomId === roomId)?.title || '';
   const list = old.filter((d) => d.roomId !== roomId);
-  list.unshift({ roomId, title: title || prevTitle, visitedAt: Date.now() });
+  list.unshift({ roomId, title: title || prevTitle, type, visitedAt: Date.now() });
   sessionStorage.setItem(KEY, JSON.stringify(list.slice(0, MAX)));
 };
 
@@ -36,17 +36,17 @@ const touchAccount = async (roomId, title) => {
 };
 
 export const recentDocs = {
-  /** 문서 방문 기록 (같은 문서는 맨 위로). title이 비어 있으면 이전 제목 유지 */
-  async touch(roomId, title) {
+  /** 문서 방문 기록 (같은 문서는 맨 위로). title이 비어 있으면 이전 제목 유지. type: DOC / SHEET */
+  async touch(roomId, title, type) {
     try {
       if (await getMe()) await touchAccount(roomId, title);
-      else touchTab(roomId, title);
+      else touchTab(roomId, title, type);
     } catch {
       /* 기록 실패는 편집에 영향 없음 */
     }
   },
 
-  /** 한 페이지 조회: { items: [{roomId, title, visitedAt}], page, totalPages, source } */
+  /** 한 페이지 조회: { items: [{roomId, title, type, visitedAt}], page, totalPages, source } */
   async page(page, size) {
     if (await getMe()) {
       const res = await fetch(`/api/me/recent?page=${page}&size=${size}`);

@@ -6,6 +6,7 @@ import io.github.jihu1130.livedoc.doc.DocAccessService.Member;
 import io.github.jihu1130.livedoc.doc.DocAccessService.Sharing;
 import io.github.jihu1130.livedoc.doc.DocRole;
 import io.github.jihu1130.livedoc.doc.DocService;
+import io.github.jihu1130.livedoc.doc.DocType;
 import io.github.jihu1130.livedoc.doc.LinkAccess;
 import io.github.jihu1130.livedoc.websocket.YjsRelayHandler;
 import jakarta.servlet.http.HttpServletRequest;
@@ -31,11 +32,14 @@ public class DocApiController {
         this.relay = relay;
     }
 
-    /** 새 문서 만들기. 로그인했으면 만든 사람(소유자)으로 기록 */
+    record CreateRequest(DocType type) {}
+
+    /** 새 문서 만들기 (종류: DOC 워드 / SHEET 엑셀, 생략하면 DOC). 로그인했으면 만든 사람(소유자)으로 기록 */
     @PostMapping("/api/docs")
-    public ResponseEntity<Map<String, String>> create(HttpServletRequest http) {
+    public ResponseEntity<Map<String, String>> create(@RequestBody(required = false) CreateRequest req,
+                                                      HttpServletRequest http) {
         Long ownerId = AuthController.currentUserId(http);
-        String roomId = docService.create(ownerId);
+        String roomId = docService.create(ownerId, req == null ? null : req.type());
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("roomId", roomId));
     }
 
@@ -47,7 +51,7 @@ public class DocApiController {
 
     /**
      * 문서 화면 진입 시 내 권한 확인.
-     * role: OWNER / EDITOR / VIEWER, 열 수 없으면 null. 없는 문서면 exists=false
+     * role: OWNER / EDITOR / VIEWER, 열 수 없으면 null. 없는 문서면 exists=false. type: DOC / SHEET
      */
     @GetMapping("/api/docs/" + ROOM + "/access")
     public Map<String, Object> access(@PathVariable String roomId, HttpServletRequest http) {
@@ -56,6 +60,7 @@ public class DocApiController {
         body.put("exists", docService.exists(roomId));
         body.put("role", accessService.roleOf(roomId, userId).map(Enum::name).orElse(null));
         body.put("loggedIn", userId != null);
+        body.put("type", docService.typeOf(roomId).map(Enum::name).orElse(null));
         return body;
     }
 

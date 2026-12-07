@@ -1,4 +1,4 @@
-import { docUrl, createDoc, docExists, parseRoomId } from './room.js';
+import { docUrl, createDoc, docExists, parseRoomId, DOC_TYPES } from './room.js';
 import { recentDocs } from './recent.js';
 import { renderAuthBox } from './auth.js';
 
@@ -11,15 +11,16 @@ const legacy = params.get('room');
 if (legacy && parseRoomId(legacy)) location.replace(docUrl(legacy));
 
 /** 문서를 만들고 이동. 처음 제목은 문서 화면이 받아서 설정한다 */
-const createAndOpen = async (title) => {
-  const roomId = await createDoc();
+const createAndOpen = async (title, type) => {
+  const roomId = await createDoc(type);
   const query = title ? `?title=${encodeURIComponent(title)}` : '';
   location.replace(docUrl(roomId) + query);
 };
 
-// 문서 화면의 "+ 새 문서" 버튼은 새 탭에서 /?new=1 을 연다 → 바로 만들고 이동
-if (params.get('new') === '1') {
-  createAndOpen('').catch(() => history.replaceState(null, '', '/'));
+// 문서 화면의 "+ 새 문서" 버튼은 새 탭에서 /?new=DOC (또는 SHEET) 를 연다 → 같은 종류로 바로 만들고 이동
+const newType = params.get('new');
+if (newType) {
+  createAndOpen('', DOC_TYPES[newType] ? newType : 'DOC').catch(() => history.replaceState(null, '', '/'));
 }
 
 // ---------- 새 문서 ----------
@@ -31,7 +32,8 @@ createForm.addEventListener('submit', async (e) => {
   btn.disabled = true;
   createError.textContent = '';
   try {
-    await createAndOpen(document.getElementById('new-title').value.trim());
+    const type = document.querySelector('input[name="doc-type"]:checked')?.value ?? 'DOC';
+    await createAndOpen(document.getElementById('new-title').value.trim(), type);
   } catch {
     createError.textContent = '문서를 만들지 못했습니다. 잠시 후 다시 시도하세요.';
     btn.disabled = false;
@@ -83,17 +85,25 @@ const nextBtn = document.getElementById('next');
 const pageInfo = document.getElementById('page-info');
 let page = 0;
 
-const recentItem = ({ roomId, title, visitedAt }) => {
+const recentItem = ({ roomId, title, type, visitedAt }) => {
+  const kind = DOC_TYPES[type] ? type : 'DOC';
   const li = document.createElement('li');
   const a = document.createElement('a');
   a.href = docUrl(roomId);
+  const icon = document.createElement('span');
+  icon.className = `type-icon small ${kind.toLowerCase()}`;
+  icon.textContent = kind === 'SHEET' ? 'X' : 'W';
+  icon.title = DOC_TYPES[kind].label;
+  const text = document.createElement('span');
+  text.className = 'recent-text';
   const name = document.createElement('span');
   name.className = 'recent-title';
-  name.textContent = title || '제목 없는 문서';
+  name.textContent = title || DOC_TYPES[kind].untitled;
   const meta = document.createElement('span');
   meta.className = 'recent-meta';
   meta.textContent = `${roomId} · ${new Date(visitedAt).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}`;
-  a.append(name, meta);
+  text.append(name, meta);
+  a.append(icon, text);
   li.append(a);
   return li;
 };
