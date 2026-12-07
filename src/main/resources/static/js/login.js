@@ -53,7 +53,11 @@ form.addEventListener('submit', async (e) => {
   }
   submit.disabled = true;
   try {
-    const body = { username: username.value.trim(), password: password.value };
+    const body = {
+      username: username.value.trim(),
+      password: password.value,
+      rememberMe: document.getElementById('remember-me').checked,
+    };
     if (mode === 'signup') body.nickname = nickname.value.trim();
     const res = await fetch(`/api/auth/${mode}`, {
       method: 'POST',

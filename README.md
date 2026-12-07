@@ -25,7 +25,11 @@
   - 실행 취소·다시 실행(Ctrl+Z / Ctrl+Y)은 내 편집만 되돌립니다.
   - 다른 사람이 선택한 셀이 이름과 색 테두리로 보입니다.
 - **문서(워드)**
-  - A4 용지(210×297mm, 여백 25mm)처럼 보이는 화면, 297mm마다 쪽 경계선
+  - **쪽**: 내용을 A4 용지(210×297mm, 여백 25mm) 여러 장에 나눠 보여주고, 용지마다 아래에 쪽 번호(`1 / 3`)를 표시합니다.
+    - 문단·이미지가 쪽 아래 여백을 넘으면 자동으로 다음 쪽으로 넘어갑니다(한 쪽보다 큰 표·이미지는 걸쳐 보임).
+    - **새 쪽**: 툴바의 쪽 나눔 버튼이나 `Ctrl+Enter`로 커서 위치에서 쪽을 나누고, 문서 아래 `+ 새 쪽` 버튼으로 맨 끝에 새 쪽을 만듭니다.
+    - 쪽 나눔은 문서에 저장되어 모두에게 같이 보입니다. 쪽 배치(어디서 넘어가는지)는 각 화면이 계산하므로 저장하지 않습니다.
+    - 화면이 좁으면(860px 이하) 쪽 없이 이어서 보여줍니다.
   - 글꼴(노토 산스, 나눔고딕, 나눔명조, 고운바탕, 나눔고딕코딩), 글자 크기(10~32), 제목 1~3
   - 굵게/기울임/밑줄/취소선, 아래·위 첨자, 글자색·배경색, 번호·글머리·체크 목록, 들여쓰기, 정렬, 인용, 코드 블록, 링크
   - **표**: 툴바의 표 버튼으로 3×3 표를 넣고, 커서가 표 안에 있으면 나오는 버튼으로 행·열 추가·삭제, 표 삭제
@@ -34,7 +38,8 @@
     - 올리기는 편집 권한, 보기는 그 문서를 열 수 있는 사람만 됩니다. 파일 앞부분으로 실제 형식인지 확인합니다(SVG 불가).
 - **로그인 / 회원가입** (`/login.html`, 선택 사항)
   - 아이디: 영문·숫자 3~20자 / 별명: 선택(비우면 아이디) / 비밀번호: 영문·숫자·특수문자 8자 이상
-  - 비밀번호는 BCrypt 해시로만 저장하고, 로그인 상태는 서버 세션으로 유지합니다.
+  - 비밀번호는 BCrypt 해시로만 저장하고, 로그인 상태는 DB에 저장한 세션(Spring Session JDBC)으로 유지합니다. 서버를 재시작해도 로그인이 풀리지 않습니다.
+  - 기본은 2시간 동안 활동이 없으면 로그아웃되고 브라우저를 닫으면 끝납니다. **'로그인 상태 유지'**를 체크하면 14일 동안 유지됩니다.
   - 로그인하면 문서에서 별명으로 표시되고(손님 이름보다 우선), 로그인하지 않아도 손님 이름으로 편집할 수 있습니다.
 - **첫 화면**(`/`)
   - **새 문서 만들기**: 종류(문서 / 스프레드시트)와 제목(선택)을 정하고 서버에 새 문서를 만든 뒤 바로 편집 화면으로 이동합니다.
@@ -149,44 +154,45 @@ WebSocket 연결 시 로그인 세션의 회원 id를 함께 넘겨받아(`HttpS
 ## 구조
 
 ```
-src/main/java/io/github/jihu1130/livedoc/
+src/main/java/io/github/jihu1130/livedoc/   # 기능별 패키지 → 그 안에서 계층별
 ├── LivedocApplication.java        # 진입점
 ├── config/
-│   └── WebSocketConfig.java       # /ws/{roomId} 엔드포인트 등록, 로그인 세션 연결
-├── controller/                    # HTTP 요청 처리
-│   ├── AuthController.java        # /api/auth/signup, login, logout, me (세션)
-│   ├── DocApiController.java      # 문서 생성·존재 확인, 내 권한, 공유 설정 API
-│   ├── DocPageController.java     # /doc/{코드} → 종류에 맞는 편집 화면
-│   ├── ImageController.java       # 문서 이미지 올리기·보기
-│   └── RecentDocController.java   # GET·POST /api/me/recent (로그인 필요)
-├── service/                       # 비즈니스 로직
-│   ├── DocService.java            # 문서 생성/종류/존재 확인/저장/스냅샷 교체, 기존 방 등록
-│   ├── DocAccessService.java      # 권한 계산, 공유 설정 변경
-│   ├── UserService.java           # 회원가입·로그인 검증, BCrypt
-│   ├── RecentDocService.java      # 최근 문서 방문 기록, 페이지 조회
-│   └── ImageService.java          # 이미지 형식·크기·권한 확인, 저장
-├── repository/                    # JPA 리포지토리
-│   ├── DocumentRepository.java
-│   ├── DocUpdateRepository.java
-│   ├── DocMemberRepository.java
-│   ├── DocImageRepository.java
-│   ├── UserRepository.java
-│   └── RecentDocRepository.java
-├── domain/                        # 엔티티, enum
-│   ├── Document.java              # 문서 목록 (코드, 종류, 소유자, 링크 권한)
-│   ├── DocUpdate.java             # Yjs 업데이트 (방 ID 포함)
-│   ├── DocMember.java             # 소유자가 등록한 회원과 권한
-│   ├── DocImage.java              # 문서에 넣은 이미지 파일
-│   ├── User.java                  # 회원 (아이디, 별명, 비밀번호 해시)
-│   ├── RecentDoc.java             # 회원별 최근 문서 (회원·문서마다 1건)
-│   ├── DocType.java               # 문서 종류 DOC(워드) / SHEET(엑셀)
-│   ├── DocRole.java               # OWNER / EDITOR / VIEWER
-│   └── LinkAccess.java            # 링크 권한 EDIT / VIEW / NONE
+│   ├── WebSocketConfig.java       # /ws/{roomId} 엔드포인트 등록, 로그인 세션 연결
+│   └── SessionConfig.java         # 세션 쿠키(LIVEDOC_SESSION), '로그인 상태 유지' 쿠키
+├── doc/                           # 문서 기능
+│   ├── controller/
+│   │   ├── DocApiController.java  # 문서 생성·존재 확인, 내 권한, 공유 설정 API
+│   │   ├── DocPageController.java # /doc/{코드} → 종류에 맞는 편집 화면
+│   │   └── ImageController.java   # 문서 이미지 올리기·보기
+│   ├── service/
+│   │   ├── DocService.java        # 문서 생성/종류/존재 확인/저장/스냅샷 교체, 기존 방 등록
+│   │   ├── DocAccessService.java  # 권한 계산, 공유 설정 변경
+│   │   └── ImageService.java      # 이미지 형식·크기·권한 확인, 저장
+│   ├── repository/                # DocumentRepository, DocUpdateRepository, DocMemberRepository, DocImageRepository
+│   └── domain/
+│       ├── Document.java          # 문서 목록 (코드, 종류, 소유자, 링크 권한)
+│       ├── DocUpdate.java         # Yjs 업데이트 (방 ID 포함)
+│       ├── DocMember.java         # 소유자가 등록한 회원과 권한
+│       ├── DocImage.java          # 문서에 넣은 이미지 파일
+│       ├── DocType.java           # 문서 종류 DOC(워드) / SHEET(엑셀)
+│       ├── DocRole.java           # OWNER / EDITOR / VIEWER
+│       └── LinkAccess.java        # 링크 권한 EDIT / VIEW / NONE
+├── user/                          # 회원 기능
+│   ├── controller/
+│   │   ├── AuthController.java    # /api/auth/signup, login, logout, me (세션, 로그인 상태 유지)
+│   │   └── RecentDocController.java # GET·POST /api/me/recent (로그인 필요)
+│   ├── service/
+│   │   ├── UserService.java       # 회원가입·로그인 검증, BCrypt
+│   │   └── RecentDocService.java  # 최근 문서 방문 기록, 페이지 조회
+│   ├── repository/                # UserRepository, RecentDocRepository
+│   └── domain/
+│       ├── User.java              # 회원 (아이디, 별명, 비밀번호 해시)
+│       └── RecentDoc.java         # 회원별 최근 문서 (회원·문서마다 1건)
 └── websocket/
     ├── Room.java                  # 방별 접속자·스냅샷 요청 상태
     └── YjsRelayHandler.java       # 중계, 스냅샷 요청, 접속자 상태 중계, 권한 적용
 src/main/resources/
-├── application.yaml               # 포트 8888, H2 DB, 정적 파일 캐시 설정
+├── application.yaml               # 포트 8888, H2 DB, 세션 저장, 정적 파일 캐시 설정
 └── static/
     ├── index.html                 # 첫 화면 (새 문서 / 코드로 들어가기 / 최근 문서)
     ├── doc.html                   # 문서(워드) 편집 화면 + import map
@@ -196,6 +202,7 @@ src/main/resources/
     └── js/
         ├── home.js                # 첫 화면 동작
         ├── app.js                 # 문서(워드) 편집: Quill 에디터, 글꼴·크기, 표, 이미지, 입력 중 표시
+        ├── doc/pages.js           # 문서 쪽 나누기: A4 용지 배치, 쪽 나눔 블록, 새 쪽
         ├── sheet.js               # 스프레드시트 편집: 표, 선택, 입력, 서식, 복사·붙여넣기
         ├── sheet/formula.js       # 수식 분석·계산
         ├── common/                # 두 편집 화면 공통
@@ -214,7 +221,6 @@ src/main/resources/
 - 로그인하지 않고 만든 문서는 권한을 정할 수 없습니다(누구나 편집). 소유자를 넘기는 기능도 없습니다.
 - 권한은 접속할 때의 로그인 상태로 정해집니다. 다른 탭에서 로그아웃해도 이미 열린 문서 연결은 새로고침 전까지 그대로입니다.
 - 접속자 이름은 브라우저가 알리는 값이라 서버가 검증하지 않습니다.
-- 로그인 세션은 서버 메모리에 있어 서버를 재시작하면 다시 로그인해야 합니다.
 - 스냅샷은 접속 중인 브라우저가 있어야 만들어집니다.
 - 문서에서 이미지를 지워도 서버의 이미지 파일은 남습니다(실행 취소로 되살릴 수 있도록).
 - 서버를 끈 상태에서 `data/` 폴더를 지우면 모든 문서가 초기화됩니다.
