@@ -225,12 +225,12 @@ const errorHint = (code) => ({
 }[code] ?? '');
 
 // ---------- 선택 ----------
-// active: 입력 대상 셀, anchor: 범위 선택 시작점. 범위 = anchor ~ active
+// active: 입력 대상 셀(범위를 시작한 칸, 드래그해도 그대로), extent: 범위의 반대쪽 끝. 범위 = active ~ extent
 let active = { r: 0, c: 0 };
-let anchor = { r: 0, c: 0 };
+let extent = { r: 0, c: 0 };
 const range = () => expandRange({
-  r1: Math.min(anchor.r, active.r), r2: Math.max(anchor.r, active.r),
-  c1: Math.min(anchor.c, active.c), c2: Math.max(anchor.c, active.c),
+  r1: Math.min(active.r, extent.r), r2: Math.max(active.r, extent.r),
+  c1: Math.min(active.c, extent.c), c2: Math.max(active.c, extent.c),
 });
 /** 입력 대상 셀이 차지하는 칸 (병합이면 병합 전체) */
 const activeRange = () => {
@@ -296,11 +296,15 @@ const scrollIntoView = () => {
 };
 
 const select = (r, c, extend = false) => {
-  active = { r: clamp(r, ROWS), c: clamp(c, COLS) };
-  // 병합으로 가려진 칸이면 병합 왼쪽 위로 (범위 늘리기 중에는 그대로)
-  const m = extend ? null : mergeAt(active.r, active.c);
-  if (m) active = { r: m.r, c: m.c };
-  if (!extend) anchor = { ...active };
+  if (extend) {
+    extent = { r: clamp(r, ROWS), c: clamp(c, COLS) };
+  } else {
+    active = { r: clamp(r, ROWS), c: clamp(c, COLS) };
+    // 병합으로 가려진 칸이면 병합 왼쪽 위로
+    const m = mergeAt(active.r, active.c);
+    if (m) active = { r: m.r, c: m.c };
+    extent = { ...active };
+  }
   renderSelection();
   scrollIntoView();
 };
@@ -437,6 +441,19 @@ const step = (dr, dc) => {
   const c = dc > 0 ? ar.c2 + 1 : dc < 0 ? ar.c1 - 1 : active.c;
   select(r, c);
 };
+/** 선택 범위의 모든 칸에 같은 값 쓰기 (병합으로 가려진 칸은 빼고). 선택은 그대로 둔다 */
+const fillRange = (value) => {
+  const { r1, r2, c1, c2 } = range();
+  writeCells(() => {
+    for (let r = r1; r <= r2; r++) {
+      for (let c = c1; c <= c2; c++) {
+        const m = mergeAt(r, c);
+        if (!m || (m.r === r && m.c === c)) setRaw(r, c, value);
+      }
+    }
+  });
+  renderSelection();
+};
 const moveKeys = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
 
 editor.addEventListener('keydown', (e) => {
@@ -444,7 +461,12 @@ editor.addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
 
   if (editing) {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && mod) { // Ctrl+Enter: 선택한 칸 전체에 같은 값
+      e.preventDefault();
+      const value = editor.value;
+      endEdit();
+      fillRange(value);
+    } else if (e.key === 'Enter') {
       e.preventDefault();
       commitEdit();
       step(e.shiftKey ? -1 : 1, 0);
@@ -468,11 +490,12 @@ editor.addEventListener('keydown', (e) => {
     e.preventDefault();
     const [dr, dc] = moveKeys[e.key];
     if (mod) { // Ctrl+방향키: 끝으로
-      const r = dr ? (dr > 0 ? ROWS - 1 : 0) : active.r;
-      const c = dc ? (dc > 0 ? COLS - 1 : 0) : active.c;
+      const from = e.shiftKey ? extent : active;
+      const r = dr ? (dr > 0 ? ROWS - 1 : 0) : from.r;
+      const c = dc ? (dc > 0 ? COLS - 1 : 0) : from.c;
       select(r, c, e.shiftKey);
-    } else if (e.shiftKey) {
-      select(active.r + dr, active.c + dc, true);
+    } else if (e.shiftKey) { // 범위 늘리기: 입력 대상 셀은 그대로, 반대쪽 끝이 움직인다
+      select(extent.r + dr, extent.c + dc, true);
     } else {
       step(dr, dc);
     }
@@ -508,8 +531,8 @@ editor.addEventListener('keydown', (e) => {
     toggleStyle('italic');
   } else if (mod && e.key.toLowerCase() === 'a') {
     e.preventDefault();
-    anchor = { r: 0, c: 0 };
-    active = { r: ROWS - 1, c: COLS - 1 };
+    active = { r: 0, c: 0 };
+    extent = { r: ROWS - 1, c: COLS - 1 };
     renderSelection();
   } else if (!role.canEdit() && !mod && e.key.length === 1) {
     e.preventDefault(); // 보기 전용: 입력 막기
@@ -552,8 +575,8 @@ editor.addEventListener('paste', (e) => {
       if (r1 + i < ROWS && c1 + j < COLS) setRaw(r1 + i, c1 + j, value);
     }));
   });
-  anchor = { r: r1, c: c1 };
-  active = { r: clamp(r1 + rows.length - 1, ROWS), c: clamp(c1 + Math.max(...rows.map((r) => r.length)) - 1, COLS) };
+  active = { r: r1, c: c1 };
+  extent = { r: clamp(r1 + rows.length - 1, ROWS), c: clamp(c1 + Math.max(...rows.map((r) => r.length)) - 1, COLS) };
   renderSelection();
 });
 
@@ -572,18 +595,17 @@ table.addEventListener('mousedown', (e) => {
     dragging = true;
   } else if (colHead) { // 열 전체 선택
     const c = Number(colHead.dataset.c);
-    if (!e.shiftKey) anchor = { r: 0, c };
-    else anchor = { r: 0, c: anchor.c };
-    active = { r: ROWS - 1, c };
+    active = { r: 0, c: e.shiftKey ? active.c : c };
+    extent = { r: ROWS - 1, c };
     renderSelection();
   } else if (rowHead) { // 행 전체 선택
     const r = Number(rowHead.dataset.r);
-    anchor = { r: e.shiftKey ? anchor.r : r, c: 0 };
-    active = { r, c: COLS - 1 };
+    active = { r: e.shiftKey ? active.r : r, c: 0 };
+    extent = { r, c: COLS - 1 };
     renderSelection();
   } else { // 왼쪽 위 모서리: 전체 선택
-    anchor = { r: 0, c: 0 };
-    active = { r: ROWS - 1, c: COLS - 1 };
+    active = { r: 0, c: 0 };
+    extent = { r: ROWS - 1, c: COLS - 1 };
     renderSelection();
   }
   focusGrid();
@@ -592,7 +614,7 @@ table.addEventListener('mouseover', (e) => {
   if (!dragging) return;
   const td = e.target.closest('td');
   if (td) {
-    active = { r: Number(td.dataset.r), c: Number(td.dataset.c) };
+    extent = { r: Number(td.dataset.r), c: Number(td.dataset.c) };
     renderSelection();
   }
 });
@@ -637,7 +659,11 @@ formulaInput.addEventListener('focus', () => {
 });
 formulaInput.addEventListener('keydown', (e) => {
   if (e.isComposing || e.keyCode === 229) return;
-  if (e.key === 'Enter' || e.key === 'Tab') {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    fillRange(formulaInput.value);
+    focusGrid();
+  } else if (e.key === 'Enter' || e.key === 'Tab') {
     e.preventDefault();
     const { r, c } = active;
     writeCells(() => setRaw(r, c, formulaInput.value));
@@ -748,8 +774,8 @@ const toggleMerge = () => {
     }
     merges.set(key(rg.r1, rg.c1), { rs: rg.r2 - rg.r1 + 1, cs: rg.c2 - rg.c1 + 1 });
   });
-  anchor = { r: rg.r1, c: rg.c1 };
-  active = { ...anchor };
+  active = { r: rg.r1, c: rg.c1 };
+  extent = { ...active };
   renderSelection();
 };
 
@@ -899,15 +925,15 @@ table.addEventListener('contextmenu', (e) => {
   } else if (colHead) {
     const c = Number(colHead.dataset.c);
     if (c < rg.c1 || c > rg.c2 || rg.r1 !== 0 || rg.r2 !== ROWS - 1) {
-      anchor = { r: 0, c };
-      active = { r: ROWS - 1, c };
+      active = { r: 0, c };
+      extent = { r: ROWS - 1, c };
       renderSelection();
     }
   } else {
     const r = Number(rowHead.dataset.r);
     if (r < rg.r1 || r > rg.r2 || rg.c1 !== 0 || rg.c2 !== COLS - 1) {
-      anchor = { r, c: 0 };
-      active = { r, c: COLS - 1 };
+      active = { r, c: 0 };
+      extent = { r, c: COLS - 1 };
       renderSelection();
     }
   }
@@ -1073,9 +1099,9 @@ merges.observe(() => {
   renderMerges();
   // 선택 칸이 새 병합에 가려졌으면 병합 왼쪽 위로
   const m = mergeAt(active.r, active.c);
-  if (m && (m.r !== active.r || m.c !== active.c) && anchor.r === active.r && anchor.c === active.c) {
+  if (m && (m.r !== active.r || m.c !== active.c) && extent.r === active.r && extent.c === active.c) {
     active = { r: m.r, c: m.c };
-    anchor = { ...active };
+    extent = { ...active };
   }
   renderSelection();
   renderRemoteSelections();
