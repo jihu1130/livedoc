@@ -106,6 +106,42 @@ public class DocAccessService {
                 .ifPresent(members::delete);
     }
 
+    /**
+     * 소유자가 없는 문서(로그인하지 않고 만든 문서)를 내 문서로 가져온다.
+     * 가져와도 링크 권한(기본: 누구나 편집)은 그대로라 다른 사람은 지금처럼 쓸 수 있다.
+     */
+    @Transactional
+    public void claim(String roomId, Long userId) {
+        if (userId == null) throw new AccessException(401, "로그인이 필요합니다.");
+        Document doc = documents.findById(roomId).orElseThrow(() -> new AccessException(404, "문서를 찾을 수 없습니다."));
+        if (doc.getOwnerId() != null || documents.claimIfOwnerless(roomId, userId) == 0) {
+            throw new AccessException(409, "이미 소유자가 있는 문서입니다.");
+        }
+        // 회원으로 등록돼 있었다면 소유자가 됐으니 등록은 지운다
+        members.findByRoomIdAndUserId(roomId, userId).ifPresent(members::delete);
+    }
+
+    /** 소유권을 다른 회원에게 넘긴다. 나는 편집자로 남는다 */
+    @Transactional
+    public Member transferOwner(String roomId, Long userId, String username) {
+        Document doc = ownedDocument(roomId, userId);
+        User target = users.findByUsername(username == null ? "" : username.trim())
+                .orElseThrow(() -> new AccessException(400, "없는 아이디입니다."));
+        if (target.getId().equals(userId)) throw new AccessException(400, "이미 이 문서의 소유자입니다.");
+        members.findByRoomIdAndUserId(roomId, target.getId()).ifPresent(members::delete);
+        doc.setOwnerId(target.getId());
+        members.findByRoomIdAndUserId(roomId, userId).ifPresentOrElse(
+                m -> m.setRole(DocRole.EDITOR),
+                () -> members.save(new DocMember(roomId, userId, DocRole.EDITOR)));
+        return new Member(target.getUsername(), target.getNickname(), DocRole.OWNER);
+    }
+
+    /** 소유자가 없는 문서인지 (문서 화면의 '내 문서로 가져오기' 안내용) */
+    @Transactional(readOnly = true)
+    public boolean isOwnerless(String roomId) {
+        return documents.findById(roomId).map(d -> d.getOwnerId() == null).orElse(false);
+    }
+
     private Document ownedDocument(String roomId, Long userId) {
         Document doc = documents.findById(roomId).orElseThrow(() -> new AccessException(404, "문서를 찾을 수 없습니다."));
         if (userId == null) throw new AccessException(401, "로그인이 필요합니다.");

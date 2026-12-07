@@ -765,3 +765,20 @@ body.doc-body.read-only .ql-container.ql-snow { border-radius: 2px; }
 }
 .library-actions .icon-btn { display: grid; place-items: center; width: 32px; height: 32px; }
 .library-actions svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- 소유권 ---------- */
+.notice-bar {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 24px;
+  background: #fffbeb; border-bottom: 1px solid #fde68a;
+  color: #78350f; font-size: 14px;
+}
+.notice-bar span { flex: 1; min-width: 0; }
+.notice-bar .btn { flex: none; white-space: nowrap; text-decoration: none; }
+.notice-bar .icon-btn { flex: none; color: #92400e; }
+.share-dialog .transfer { padding-top: 16px; border-top: 1px solid var(--border); }
+.btn.danger-outline { border-color: #fecaca; color: var(--err); white-space: nowrap; }
+.btn.danger-outline:hover { background: #fef2f2; }
+@media (max-width: 640px) {
+  .notice-bar { flex-wrap: wrap; padding: 10px 12px; font-size: 13px; }
+}

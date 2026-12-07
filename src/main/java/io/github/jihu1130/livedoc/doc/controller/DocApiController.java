@@ -66,6 +66,7 @@ public class DocApiController {
         body.put("role", accessService.roleOf(roomId, userId).map(Enum::name).orElse(null));
         body.put("loggedIn", userId != null);
         body.put("type", docService.typeOf(roomId).map(Enum::name).orElse(null));
+        body.put("ownerless", accessService.isOwnerless(roomId));
         return body;
     }
 
@@ -84,6 +85,26 @@ public class DocApiController {
         library.delete(roomId, AuthController.currentUserId(http));
         relay.closeRoom(roomId);
         return ResponseEntity.noContent().build();
+    }
+
+    // ---------- 소유권 ----------
+
+    /** 소유자가 없는 문서를 내 문서로 가져오기 (로그인 필요) */
+    @PostMapping("/api/docs/" + ROOM + "/claim")
+    public ResponseEntity<Void> claim(@PathVariable String roomId, HttpServletRequest http) {
+        accessService.claim(roomId, AuthController.currentUserId(http));
+        relay.refreshPermissions(roomId);
+        return ResponseEntity.noContent().build();
+    }
+
+    record OwnerRequest(String username) {}
+
+    /** 소유권 넘기기 (소유자만). 이전 소유자는 편집자로 남는다 */
+    @PutMapping("/api/docs/" + ROOM + "/owner")
+    public Member transferOwner(@PathVariable String roomId, @RequestBody OwnerRequest req, HttpServletRequest http) {
+        Member owner = accessService.transferOwner(roomId, AuthController.currentUserId(http), req.username());
+        relay.refreshPermissions(roomId);
+        return owner;
     }
 
     // ---------- 공유 설정 (소유자만) ----------

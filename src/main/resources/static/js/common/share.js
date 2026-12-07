@@ -26,6 +26,15 @@ const DIALOG_HTML = `
     </form>
     <p class="error share-error"></p>
     <ul class="members"></ul>
+  </section>
+  <section class="transfer">
+    <h3>소유권 넘기기</h3>
+    <p class="hint">다른 회원을 이 문서의 소유자로 정합니다. 나는 편집자로 남고, 공유 설정·삭제는 새 소유자만 할 수 있습니다.</p>
+    <form class="member-form transfer-form">
+      <input class="transfer-username" type="text" placeholder="새 소유자 아이디" autocomplete="off" required>
+      <button class="btn danger-outline" type="submit">넘기기</button>
+    </form>
+    <p class="error transfer-error"></p>
   </section>`;
 
 const ROLE_LABEL = { EDITOR: '편집', VIEWER: '보기' };
@@ -110,6 +119,29 @@ export const setupShare = (roomId, shareBtn, toast) => {
     } catch (err) {
       toast(err.message);
     }
+  });
+  const transferForm = dialog.querySelector('.transfer-form');
+  const transferError = dialog.querySelector('.transfer-error');
+  transferForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    transferError.textContent = '';
+    const input = transferForm.querySelector('.transfer-username');
+    const username = input.value.trim();
+    if (!username) return;
+    if (!confirm(`'${username}' 님에게 이 문서의 소유권을 넘길까요?
+넘기면 공유 설정과 삭제는 새 소유자만 할 수 있고, 되돌리려면 새 소유자가 다시 넘겨줘야 합니다.`)) return;
+    const res = await fetch(`/api/docs/${roomId}/owner`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      transferError.textContent = (await res?.json().catch(() => null))?.error ?? '넘기지 못했습니다.';
+      return;
+    }
+    input.value = '';
+    dialog.close();
+    // 내 권한이 편집자로 바뀐 것은 서버가 WebSocket으로 알려준다
   });
   linkAccessEl.addEventListener('change', () => run(() => api('/link', 'PUT', { linkAccess: linkAccessEl.value })));
   memberForm.addEventListener('submit', (e) => {

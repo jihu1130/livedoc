@@ -58,6 +58,10 @@ public class Document {
         return ownerId;
     }
 
+    public void setOwnerId(Long ownerId) {
+        this.ownerId = ownerId;
+    }
+
     public DocType getType() {
         return type;
     }

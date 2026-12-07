@@ -48,6 +48,50 @@ export const showNoAccess = async () => {
 let docType = 'DOC';
 
 /**
+ * 소유자가 없는 문서(로그인하지 않고 만든 문서) 안내.
+ * 로그인했으면 '내 문서로 가져오기', 아니면 로그인 링크.
+ * 가져오면 서버가 WebSocket으로 새 권한(role:OWNER)을 알려주고, 화면은 그걸 따라 바뀐다.
+ */
+const showClaimBar = (roomId, loggedIn) => {
+  const bar = document.createElement('div');
+  bar.className = 'notice-bar';
+  bar.setAttribute('role', 'status');
+  const text = document.createElement('span');
+  text.textContent = loggedIn
+    ? '이 문서는 소유자가 없어 링크가 있으면 누구나 편집할 수 있습니다. 내 문서로 가져오면 공유 설정과 삭제를 할 수 있습니다.'
+    : '이 문서는 소유자가 없어 링크가 있으면 누구나 편집할 수 있습니다. 로그인하면 내 문서로 가져올 수 있습니다.';
+  const action = document.createElement(loggedIn ? 'button' : 'a');
+  action.className = 'btn primary';
+  action.textContent = loggedIn ? '내 문서로 가져오기' : '로그인';
+  if (loggedIn) {
+    action.type = 'button';
+    action.addEventListener('click', async () => {
+      action.disabled = true;
+      const res = await fetch(`/api/docs/${roomId}/claim`, { method: 'POST' }).catch(() => null);
+      if (res?.ok) {
+        bar.remove();
+        return;
+      }
+      const body = await res?.json().catch(() => null);
+      toast(body?.error ?? '가져오지 못했습니다.');
+      if (res?.status === 409) bar.remove(); // 그 사이 다른 사람이 가져감
+      else action.disabled = false;
+    });
+  } else {
+    action.href = loginUrl();
+  }
+  const close = document.createElement('button');
+  close.className = 'icon-btn';
+  close.type = 'button';
+  close.textContent = '×';
+  close.title = '닫기';
+  close.setAttribute('aria-label', '안내 닫기');
+  close.addEventListener('click', () => bar.remove());
+  bar.append(text, action, close);
+  document.querySelector('.topbar').after(bar);
+};
+
+/**
  * 문서 화면 시작: 주소에서 문서 코드를 읽고 권한을 확인한 뒤 상단 버튼을 연결한다.
  * 없는 문서·권한 없음이면 안내를 보여주고 예외로 멈춘다.
  * type: 이 화면의 문서 종류 ('DOC' | 'SHEET'), "+ 새 문서"가 같은 종류를 만든다
@@ -75,6 +119,8 @@ export const openDocument = async (type) => {
     location.reload();
     throw new Error('wrong editor');
   }
+
+  if (access.ownerless) showClaimBar(roomId, !!access.loggedIn);
 
   const roomIdEl = document.getElementById('room-id');
   roomIdEl.textContent = roomId;
@@ -116,7 +162,10 @@ export const createRole = (initial, apply) => {
     canEdit: () => role === 'OWNER' || role === 'EDITOR',
     set(next) {
       if (next === role) return;
-      toast(next === 'VIEWER' ? '이제 이 문서를 보기만 할 수 있습니다.' : '이제 이 문서를 편집할 수 있습니다.');
+      toast(next === 'OWNER' ? '이제 이 문서의 소유자입니다. 공유 버튼으로 권한을 정할 수 있습니다.'
+        : next === 'VIEWER' ? '이제 이 문서를 보기만 할 수 있습니다.'
+          : role === 'OWNER' ? '소유권을 넘겼습니다. 이제 편집자로 참여합니다.'
+            : '이제 이 문서를 편집할 수 있습니다.');
       role = next;
       apply();
     },

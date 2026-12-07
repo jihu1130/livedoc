@@ -24,6 +24,11 @@ public interface DocumentRepository extends JpaRepository<Document, String> {
     @Query("update Document d set d.updatedAt = d.createdAt where d.updatedAt is null")
     int fillMissingUpdatedAt();
 
+    /** 소유자가 없을 때만 소유자로 정한다 (동시에 여러 명이 가져가도 한 명만 성공). 바뀐 행 수 반환 */
+    @Modifying
+    @Query("update Document d set d.ownerId = :userId where d.roomId = :roomId and d.ownerId is null")
+    int claimIfOwnerless(@Param("roomId") String roomId, @Param("userId") Long userId);
+
     @Modifying
     @Query("update Document d set d.updatedAt = CURRENT_TIMESTAMP where d.roomId = :roomId")
     int touchUpdated(@Param("roomId") String roomId);
