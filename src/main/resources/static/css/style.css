@@ -545,13 +545,55 @@ body.doc-body { background: #e9ebef; }
   box-shadow: 0 1px 3px rgba(0, 0, 0, .12), 0 8px 24px rgba(0, 0, 0, .06);
   font-family: "Noto Sans KR", -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
 }
-/* A4: 210mm × 297mm, 여백 25mm. 297mm마다 옅은 선으로 쪽 경계를 표시 */
+/* A4: 210mm × 297mm, 여백 25mm. 용지(.page-sheet)는 내용 뒤에 따로 그리고, 쪽 배치는 js/doc/pages.js가 계산 */
 .doc-body .ql-editor {
+  position: relative; /* 블록 위치(offsetTop)의 기준 */
+  z-index: 1;
   min-height: 297mm;
-  padding: 25mm 25mm 30mm;
-  background-image: repeating-linear-gradient(to bottom,
-    transparent 0, transparent calc(297mm - 1px), #d5d9e0 calc(297mm - 1px), #d5d9e0 297mm);
+  padding: 25mm 25mm 25mm;
 }
+body.doc-body.paged .ql-container.ql-snow { background: transparent; box-shadow: none; }
+.sheet-layer { position: absolute; inset: 0; pointer-events: none; }
+body:not(.paged) .sheet-layer { display: none; }
+.page-sheet {
+  position: absolute; left: 0; right: 0;
+  background: var(--paper);
+  border-radius: 2px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .12), 0 8px 24px rgba(0, 0, 0, .06);
+}
+.page-sheet .page-no {
+  position: absolute; left: 0; right: 0; bottom: 10mm;
+  text-align: center; color: #9ca3af; font-size: 11px; font-variant-numeric: tabular-nums;
+}
+
+/* 쪽 나눔: 남은 공간을 채워 다음 내용을 다음 쪽으로 보낸다 */
+.ql-editor .ql-page-break {
+  position: relative;
+  min-height: 24px;
+  margin: 0 -25mm;
+  cursor: default;
+  user-select: none;
+}
+.ql-editor .ql-page-break .label {
+  position: absolute; left: 25mm; right: 25mm; top: 6px;
+  display: flex; align-items: center; gap: 8px;
+  color: #9ca3af; font-size: 11px;
+}
+.ql-editor .ql-page-break .label::before,
+.ql-editor .ql-page-break .label::after { content: ""; flex: 1; border-top: 1px dashed #cbd5e1; }
+body:not(.paged) .ql-editor .ql-page-break { margin: 12px 0; height: auto !important; }
+body:not(.paged) .ql-editor .ql-page-break .label { left: 0; right: 0; }
+
+/* 새 쪽 만들기 */
+.add-page {
+  display: block; width: 100%; margin: 16px 0 48px; padding: 14px;
+  border: 2px dashed #c3c9d3; border-radius: 4px;
+  background: transparent; color: var(--muted);
+  font: inherit; font-size: 14px; cursor: pointer;
+}
+.add-page:hover { border-color: var(--accent); color: var(--accent); background: rgba(79, 70, 229, .04); }
+.add-page[hidden] { display: none; }
+.ql-toolbar .ql-pagebreak svg { width: 18px; height: 18px; }
 .doc-body .ql-editor.ql-blank::before { left: 25mm; right: 25mm; }
 body.doc-body.read-only .ql-container.ql-snow { border-radius: 2px; }
 @media (max-width: 860px) {
@@ -585,3 +627,7 @@ body.doc-body.read-only .ql-container.ql-snow { border-radius: 2px; }
 .table-tools button:hover { background: var(--paper); border-color: #c7d2fe; }
 .table-tools button.danger { color: var(--err); }
 .table-tools .sep { width: 1px; height: 16px; margin: 0 4px; background: #c7d2fe; }
+
+/* 로그인 상태 유지 */
+.auth-form label.remember { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; cursor: pointer; }
+.auth-form label.remember input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }

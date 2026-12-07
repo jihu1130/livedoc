@@ -8,8 +8,10 @@ import { openDocument, createRole, bindTitle, trackRecent, toast } from './commo
 import { setupPresence } from './common/presence.js';
 import { connect } from './common/sync.js';
 import { setupShare } from './common/share.js';
+import { registerPageBreak, setupPages } from './doc/pages.js';
 
 Quill.register('modules/cursors', QuillCursors);
+registerPageBreak(Quill);
 
 // 글꼴·글자 크기는 class 대신 style(font-family, font-size)로 저장 → 목록에 없는 값은 버려짐
 const FONTS = [
@@ -45,6 +47,7 @@ const pickerCss = [
 ].join('\n');
 document.head.append(Object.assign(document.createElement('style'), { textContent: pickerCss }));
 
+const PAGE_ICON = '<svg viewBox="0 0 18 18"><path class="ql-stroke" d="M4 2.5h10v4.5H4zM4 11h10v4.5H4z"/><path class="ql-stroke" stroke-dasharray="1.5 1.5" d="M2 9h14"/></svg>';
 const TABLE_ICON = '<svg viewBox="0 0 18 18"><rect class="ql-stroke" x="2.5" y="3" width="13" height="12" rx="1"/><path class="ql-stroke" d="M2.5 7h13M2.5 11h13M7 3v12M11.5 3v12"/></svg>';
 
 const { roomId, access, initialTitle } = await openDocument('DOC');
@@ -64,19 +67,27 @@ const quill = new Quill('#editor', {
         [{ color: [] }, { background: [] }],
         [{ list: 'ordered' }, { list: 'bullet' }, { list: 'check' }, { indent: '-1' }, { indent: '+1' }],
         [{ align: [] }],
-        ['blockquote', 'code-block', 'link', 'image', 'table'],
+        ['blockquote', 'code-block', 'link', 'image', 'table', 'pagebreak'],
         ['clean'],
       ],
       handlers: {
         image: () => imageInput.click(),
         table: () => insertTable(),
+        pagebreak: () => pages.insertPageBreak(),
       },
     },
     history: { userOnly: true }, // 실행 취소는 내 입력만
+    keyboard: {
+      bindings: {
+        // Ctrl+Enter: 쪽 나눔 (다음 쪽에서 이어 쓰기)
+        pageBreak: { key: 'Enter', shortKey: true, handler: () => { pages.insertPageBreak(); return false; } },
+      },
+    },
   },
 });
 document.querySelector('.ql-toolbar .ql-table').innerHTML = TABLE_ICON;
-for (const [sel, title] of [['.ql-font', '글꼴'], ['.ql-size', '글자 크기'], ['.ql-image', '이미지 넣기'], ['.ql-table', '표 넣기 (3×3)'],
+document.querySelector('.ql-toolbar .ql-pagebreak').innerHTML = PAGE_ICON;
+for (const [sel, title] of [['.ql-font', '글꼴'], ['.ql-size', '글자 크기'], ['.ql-image', '이미지 넣기'], ['.ql-table', '표 넣기 (3×3)'], ['.ql-pagebreak', '쪽 나눔 (Ctrl+Enter)'],
   ['.ql-indent[value="-1"]', '내어쓰기'], ['.ql-indent[value="+1"]', '들여쓰기'], ['.ql-link', '링크']]) {
   document.querySelector(`.ql-toolbar ${sel}`)?.setAttribute('title', title);
 }
@@ -184,8 +195,14 @@ const applyRole = () => {
   roleBadge.hidden = role.canEdit();
   shareBtn.hidden = role.get() !== 'OWNER';
   updateTableTools();
+  document.getElementById('add-page').hidden = !role.canEdit();
 };
 const role = createRole(access.role, applyRole);
+
+// ---------- 쪽 (A4 용지 여러 장, 쪽 나눔, 새 쪽) ----------
+const pages = setupPages(quill, { canEdit: role.canEdit });
+const addPageBtn = document.getElementById('add-page');
+addPageBtn.addEventListener('click', () => pages.addPageAtEnd());
 applyRole();
 setupShare(roomId, shareBtn, toast);
 
