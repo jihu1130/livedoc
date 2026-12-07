@@ -248,6 +248,8 @@ const parsed = new Map(); // 같은 식은 한 번만 분석
 
 /** 수식(맨 앞 '=' 제외) 계산. 오류는 CellError 값으로 돌려준다 */
 export const evaluateFormula = (src, getValue) => {
+  // 행·열 삭제로 참조가 사라진 수식 (shiftRefs가 #REF!로 바꿔 둔 것)
+  if (src.includes('#REF!')) return err('#REF!');
   try {
     let tree = parsed.get(src);
     if (!tree) {
@@ -283,4 +285,81 @@ export const formatValue = (v) => {
   if (typeof v === 'boolean') return v ? 'TRUE' : 'FALSE';
   if (typeof v === 'number') return String(Number(v.toPrecision(12)));
   return String(v);
+};
+
+// ---------- 행·열 삽입/삭제에 맞춰 수식의 참조 옮기기 ----------
+
+/**
+ * 한 축(행 또는 열)의 위치 p를 옮긴다.
+ * count > 0: at 위치에 count개 삽입 (at 이상은 뒤로)
+ * count < 0: at부터 -count개 삭제 (지워진 위치면 null)
+ */
+const shiftIndex = (p, at, count) => {
+  if (count > 0) return p >= at ? p + count : p;
+  const n = -count;
+  if (p < at) return p;
+  if (p >= at + n) return p - n;
+  return null;
+};
+
+/**
+ * 수식(맨 앞 '=' 제외)의 셀 참조를 행·열 삽입/삭제에 맞춰 고친다.
+ * axis: 'row' | 'col'. 지워진 칸을 가리키던 참조는 #REF!가 된다.
+ * 범위(A1:B5)는 안쪽에 넣으면 늘어나고, 일부를 지우면 줄어든다.
+ */
+export const shiftRefs = (src, axis, at, count) => {
+  const pos = (ref) => (axis === 'row' ? ref.r : ref.c);
+  const withPos = (ref, p) => (axis === 'row' ? { r: p, c: ref.c } : { r: ref.r, c: p });
+  return src.replace(/("(?:[^"]|"")*")|([A-Za-z]+[0-9]+)(?::([A-Za-z]+[0-9]+))?/g, (m, str, a, b) => {
+    if (str) return str; // 문자열 안은 그대로
+    const ra = parseRef(a);
+    if (!ra) return m;
+    if (!b) {
+      const p = shiftIndex(pos(ra), at, count);
+      if (p === null) return '#REF!';
+      const s = withPos(ra, p);
+      return cellName(s.r, s.c);
+    }
+    const rb = parseRef(b);
+    if (!rb) return m;
+    const lo = Math.min(pos(ra), pos(rb));
+    const hi = Math.max(pos(ra), pos(rb));
+    let p1;
+    let p2;
+    if (count > 0) {
+      p1 = lo >= at ? lo + count : lo;
+      p2 = hi >= at ? hi + count : hi;
+    } else {
+      p1 = shiftIndex(lo, at, count) ?? at;
+      p2 = shiftIndex(hi, at, count) ?? at - 1;
+      if (p2 < p1) return '#REF!';
+    }
+    const first = pos(ra) <= pos(rb) ? [ra, rb] : [rb, ra];
+    const s1 = withPos(first[0], p1);
+    const s2 = withPos(first[1], p2);
+    return `${cellName(s1.r, s1.c)}:${cellName(s2.r, s2.c)}`;
+  });
+};
+
+// ---------- 숫자 표시 형식 ----------
+
+/** 표시 형식: 화면 이름, 엑셀 형식 문자열 */
+export const NUMBER_FORMATS = {
+  comma: { label: '1,234', excel: '#,##0' },
+  decimal2: { label: '1,234.00', excel: '#,##0.00' },
+  currency: { label: '₩1,234', excel: '"₩"#,##0' },
+  percent: { label: '12%', excel: '0%' },
+};
+
+const numberFormatters = {
+  comma: new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 0 }),
+  decimal2: new Intl.NumberFormat('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+  currency: new Intl.NumberFormat('ko-KR', { style: 'currency', currency: 'KRW' }),
+  percent: new Intl.NumberFormat('ko-KR', { style: 'percent', maximumFractionDigits: 0 }),
+};
+
+/** 셀 값을 표시 형식(fmt)에 맞춰 문자열로. 숫자가 아니면 기본 표시 */
+export const formatCell = (v, fmt) => {
+  if (typeof v !== 'number' || !numberFormatters[fmt]) return formatValue(v);
+  return numberFormatters[fmt].format(v);
 };

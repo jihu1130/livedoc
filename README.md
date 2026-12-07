@@ -20,7 +20,10 @@
   - **수식**: `=`로 시작. `+ - * / ^ %`, `&`(문자 잇기), 비교(`= <> < > <= >=`), 셀(`A1`)·범위(`A1:B3`) 참조
     - 함수: `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `IF`, `ROUND`, `ABS`
     - 오류: `#ERROR!`(문법) `#NAME?`(없는 함수) `#REF!` `#DIV/0!` `#VALUE!` `#CYCLE!`(순환 참조)
-  - 숫자는 오른쪽 정렬. 굵게·기울임(Ctrl+B/I), 왼쪽·가운데·오른쪽 정렬
+  - 숫자는 오른쪽 정렬. 굵게·기울임(Ctrl+B/I), 왼쪽·가운데·오른쪽 정렬, 글자 색·채우기 색, 테두리
+  - **숫자 형식**: 일반, `1,234`, `1,234.00`, `₩1,234`, `12%`
+  - **셀 병합**: 범위를 골라 병합 버튼(다시 누르면 해제). 왼쪽 위 셀 값만 남습니다.
+  - **행·열 삽입/삭제**: 툴바 `행·열 ▾` 또는 오른쪽 클릭 메뉴. 수식의 참조도 따라 옮겨지고, 지워진 칸을 가리키던 참조는 `#REF!`가 됩니다. 표 끝(100행·Z열)에 내용이 있으면 삽입할 수 없습니다.
   - 복사·잘라내기·붙여넣기는 탭으로 구분된 텍스트라 엑셀·구글 시트와 주고받을 수 있습니다.
   - 실행 취소·다시 실행(Ctrl+Z / Ctrl+Y)은 내 편집만 되돌립니다.
   - 다른 사람이 선택한 셀이 이름과 색 테두리로 보입니다.
@@ -47,10 +50,16 @@
   - **최근 문서**: 열었던 문서를 제목·종류 아이콘과 함께 **5개씩 페이지로** 보여줍니다.
     - **로그인했으면 계정에 저장**됩니다("내 최근 문서"). 다른 브라우저·PC에서 로그인해도 같은 목록이 보입니다.
     - 로그인하지 않았으면 이 탭에만 저장되고, 탭마다 따로이며 탭을 닫으면 사라집니다.
+- **버전 기록** (상단 '버전 기록')
+  - 편집하는 동안 **10분마다 자동으로** 버전이 저장되고, '지금 버전 저장'으로 이름을 붙여 직접 저장할 수도 있습니다.
+  - 목록에서 버전을 누르면 그때의 내용(문서는 서식 그대로, 스프레드시트는 계산된 값)을 미리 봅니다.
+  - **이 버전으로 되돌리기**: 지금 내용을 먼저 '되돌리기 전 자동 저장' 버전으로 남긴 뒤 되돌리므로, 되돌린 것도 다시 되돌릴 수 있습니다. 되돌리기는 일반 편집처럼 접속 중인 모든 사람 화면에 바로 반영됩니다.
+  - 저장·되돌리기는 편집 권한, 보기는 문서를 열 수 있는 사람이면 됩니다. 자동 저장은 문서마다 최근 50개까지 남기고(직접 저장한 버전은 지우지 않음), 여러 사람이 동시에 편집해도 9분 안에는 한 번만 저장합니다.
+  - 버전 내용은 브라우저가 만든 Yjs 문서 전체(`Y.encodeStateAsUpdate`)라서 서버는 그대로 저장만 합니다.
 - **내보내기** (상단 '내보내기' 메뉴, 보기 권한만 있어도 가능. 파일은 브라우저에서 만들어 서버를 거치지 않습니다)
   - 문서 → **PDF**: 인쇄 창에서 'PDF로 저장'. A4·여백 25mm로 인쇄되고 쪽 나눔이 그대로 적용됩니다(화면용 쪽 배치는 인쇄하는 동안 풉니다).
   - 문서 → **Word(.docx)**: 글꼴·크기·굵게 등 글자 서식, 제목, 번호/글머리 목록·체크리스트, 정렬, 인용, 코드, 이미지, 표, 쪽 나눔을 옮깁니다. ([docx](https://github.com/dolanmiu/docx) 라이브러리를 내보낼 때만 불러옴)
-  - 스프레드시트 → **Excel(.xlsx)**: 수식은 수식 그대로(계산된 값과 함께), 열 너비 포함. ([SheetJS](https://sheetjs.com))
+  - 스프레드시트 → **Excel(.xlsx)**: 수식은 수식 그대로(계산된 값과 함께), 열 너비·셀 병합·숫자 형식 포함. ([SheetJS](https://sheetjs.com))
   - 스프레드시트 → **CSV**: 계산된 값만. Excel에서 한글이 깨지지 않도록 UTF-8 BOM을 붙입니다.
 - **내 문서함** (`/docs.html`, 로그인 필요. 첫 화면 오른쪽 위 '내 문서함')
   - **내가 만든 문서** / **공유받은 문서**(소유자가 공유 설정에서 내 아이디를 등록한 문서)를 나눠 봅니다. 공유받은 문서는 내 권한(편집 가능 / 보기 전용)이 함께 보입니다.
@@ -127,7 +136,8 @@ http://localhost:8888 에서 새 문서를 만들거나 문서 코드로 들어�
 | Yjs 이름 | 종류 | 내용 |
 |---|---|---|
 | `cells` | `Y.Map` | `"행,열"`(0부터) → 입력한 그대로의 문자열 (`"12"`, `"=SUM(A1:A3)"`) |
-| `styles` | `Y.Map` | `"행,열"` → `{ bold, italic, align }` |
+| `styles` | `Y.Map` | `"행,열"` → `{ bold, italic, align, color, fill, border, fmt }` |
+| `merges` | `Y.Map` | 병합 왼쪽 위 `"행,열"` → `{ rs, cs }` (행·열 개수) |
 | `cols` | `Y.Map` | 열 번호 → 너비(px) |
 | `title` | `Y.Text` | 제목 |
 
@@ -163,6 +173,9 @@ WebSocket 연결 시 로그인 세션의 회원 id를 함께 넘겨받아(`HttpS
 | `DELETE /api/docs/{코드}/sharing/members/{아이디}` | 등록 해제 |
 | `POST /api/docs/{코드}/claim` | 소유자 없는 문서를 내 문서로 가져오기 (로그인 필요) |
 | `PUT /api/docs/{코드}/owner` | 소유권 넘기기 `{username}` (소유자만) |
+| `GET /api/docs/{코드}/versions` | 버전 목록 (새것부터 200개) |
+| `POST /api/docs/{코드}/versions?auto=&name=&author=` | 버전 저장 (본문: Yjs 문서 전체, 편집 권한) — 자동 저장이 너무 잦으면 204 |
+| `GET /api/docs/{코드}/versions/{id}` | 버전 내용 (Yjs 업데이트) |
 | `PUT /api/docs/{코드}/title` | 지금 제목 알리기 `{title}` (편집 권한이 있을 때만 기록) |
 | `DELETE /api/docs/{코드}` | 문서 삭제 (소유자만) |
 | `GET /api/me/docs?filter=owned\|shared&q=&sort=updated\|created\|title&page=&size=` | 내 문서함 목록 (로그인 필요) |
@@ -181,19 +194,22 @@ src/main/java/io/github/jihu1130/livedoc/   # 기능별 패키지 → 그 안에
 │   ├── controller/
 │   │   ├── DocApiController.java  # 문서 생성·존재 확인, 내 권한, 제목 기록, 삭제, 공유 설정 API
 │   │   ├── DocLibraryController.java # GET /api/me/docs (내 문서함 목록)
+│   │   ├── VersionController.java # 버전 저장·목록·내용
 │   │   ├── DocPageController.java # /doc/{코드} → 종류에 맞는 편집 화면
 │   │   └── ImageController.java   # 문서 이미지 올리기·보기
 │   ├── service/
 │   │   ├── DocService.java        # 문서 생성/종류/존재 확인/저장/스냅샷 교체, 기존 방 등록
 │   │   ├── DocAccessService.java  # 권한 계산, 공유 설정 변경
 │   │   ├── ImageService.java      # 이미지 형식·크기·권한 확인, 저장
-│   │   └── DocLibraryService.java # 내 문서함 목록·검색·정렬, 제목 기록, 문서 삭제
-│   ├── repository/                # DocumentRepository, DocUpdateRepository, DocMemberRepository, DocImageRepository
+│   │   ├── DocLibraryService.java # 내 문서함 목록·검색·정렬, 제목 기록, 문서 삭제
+│   │   └── VersionService.java    # 버전 저장(자동 저장 간격·개수 정리), 목록, 내용
+│   ├── repository/                # DocumentRepository, DocUpdateRepository, DocMemberRepository, DocImageRepository, DocVersionRepository
 │   └── domain/
 │       ├── Document.java          # 문서 목록 (코드, 종류, 소유자, 링크 권한, 제목, 수정 시각)
 │       ├── DocUpdate.java         # Yjs 업데이트 (방 ID 포함)
 │       ├── DocMember.java         # 소유자가 등록한 회원과 권한
 │       ├── DocImage.java          # 문서에 넣은 이미지 파일
+│       ├── DocVersion.java        # 문서 버전 (그 시점의 Yjs 문서 전체)
 │       ├── DocType.java           # 문서 종류 DOC(워드) / SHEET(엑셀)
 │       ├── DocRole.java           # OWNER / EDITOR / VIEWER
 │       └── LinkAccess.java        # 링크 권한 EDIT / VIEW / NONE
@@ -225,7 +241,7 @@ src/main/resources/
         ├── app.js                 # 문서(워드) 편집: Quill 에디터, 글꼴·크기, 표, 이미지, 입력 중 표시
         ├── doc/pages.js           # 문서 쪽 나누기: A4 용지 배치, 쪽 나눔 블록, 새 쪽, 인쇄(PDF)
         ├── doc/docx.js            # 문서 → Word(.docx) 변환
-        ├── sheet.js               # 스프레드시트 편집: 표, 선택, 입력, 서식, 복사·붙여넣기
+        ├── sheet.js               # 스프레드시트 편집: 표, 선택, 입력, 서식, 병합, 행·열 삽입/삭제, 복사·붙여넣기
         ├── sheet/formula.js       # 수식 분석·계산
         ├── sheet/export.js        # 스프레드시트 → Excel(.xlsx) / CSV
         ├── common/                # 두 편집 화면 공통
@@ -233,7 +249,8 @@ src/main/resources/
         │   ├── presence.js        # 내 이름·색, 접속자 목록, 마우스 포인터
         │   ├── sync.js            # WebSocket 연결, 메시지 처리
         │   ├── share.js           # 공유 설정 창
-        │   └── export.js          # 내보내기 메뉴, 파일 내려받기
+        │   ├── export.js          # 내보내기 메뉴, 파일 내려받기
+        │   └── versions.js        # 버전 기록 창: 자동·직접 저장, 미리보기, 되돌리기
         ├── login.js               # 로그인 / 회원가입 동작
         ├── docs.js                # 내 문서함: 목록, 검색·정렬, 링크 복사, 삭제
         ├── auth.js                # 로그인 상태, 상단 로그인 영역 (공통)
@@ -248,6 +265,6 @@ src/main/resources/
 - 접속자 이름은 브라우저가 알리는 값이라 서버가 검증하지 않습니다.
 - 스냅샷은 접속 중인 브라우저가 있어야 만들어집니다.
 - 문서에서 이미지를 지워도 서버의 이미지 파일은 남습니다(실행 취소로 되살릴 수 있도록).
-- 내보낸 Excel 파일에는 굵게·기울임·정렬 서식이 들어가지 않습니다(SheetJS 무료판 한계). Word로 내보낼 때 표의 칸 너비는 균등하게 나뉩니다.
+- 내보낸 Excel 파일에는 굵게·기울임·정렬·글자 색·채우기·테두리가 들어가지 않습니다(SheetJS 무료판 한계). Word로 내보낼 때 표의 칸 너비는 균등하게 나뉩니다.
 - 서버를 끈 상태에서 `data/` 폴더를 지우면 모든 문서가 초기화됩니다.
 - 방 기능 이전에 저장된 메모는 문서 코드 `default` (`/doc/default`) 에서 볼 수 있습니다.

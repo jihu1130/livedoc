@@ -10,6 +10,7 @@ import { connect } from './common/sync.js';
 import { setupShare } from './common/share.js';
 import { registerPageBreak, setupPages } from './doc/pages.js';
 import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
+import { setupVersions, replaceText } from './common/versions.js';
 
 Quill.register('modules/cursors', QuillCursors);
 registerPageBreak(Quill);
@@ -216,6 +217,28 @@ new QuillBinding(ytext, quill, awareness);
 
 // ---------- 문서 제목 ----------
 const ytitle = bindTitle(doc, titleInput, '제목 없는 문서');
+
+// ---------- 버전 기록 ----------
+setupVersions({
+  roomId,
+  doc,
+  canEdit: () => role.canEdit(),
+  toast,
+  authorName: () => awareness.getLocalState()?.user?.name,
+  renderPreview: (vdoc, container) => {
+    const title = document.createElement('h1');
+    title.className = 'version-doc-title';
+    title.textContent = vdoc.getText('title').toString().trim() || '제목 없는 문서';
+    const host = document.createElement('div');
+    container.append(title, host);
+    const view = new Quill(host, { theme: 'snow', readOnly: true, modules: { toolbar: false, table: true } });
+    view.setContents(vdoc.getText('memo').toDelta(), 'silent');
+  },
+  restore: (vdoc) => {
+    replaceText(ytext, vdoc.getText('memo'));
+    replaceText(doc.getText('title'), vdoc.getText('title'));
+  },
+});
 
 // ---------- 내보내기 ----------
 const exportTitle = () => ytitle.toString().trim() || '제목 없는 문서';

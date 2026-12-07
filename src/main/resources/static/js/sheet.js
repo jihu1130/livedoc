@@ -2,8 +2,9 @@
 //
 // Yjs 데이터
 // - cells  (Y.Map): "행,열"(0부터) → 입력한 그대로의 문자열 ("12", "안녕", "=SUM(A1:A3)")
-// - styles (Y.Map): "행,열" → { bold, italic, align }
+// - styles (Y.Map): "행,열" → { bold, italic, align, color, fill, border, fmt }
 // - cols   (Y.Map): 열 번호 → 너비(px)
+// - merges (Y.Map): 병합 왼쪽 위 "행,열" → { rs, cs } (행·열 개수)
 // - title  (Y.Text): 제목
 // 접속자 상태(Awareness)의 sel: 내가 선택한 범위 { r, c, r1, c1, r2, c2 } → 다른 사람 화면에 색 테두리로 표시
 import * as Y from 'yjs';
@@ -14,7 +15,10 @@ import { connect } from './common/sync.js';
 import { setupShare } from './common/share.js';
 import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
 import { buildCsv, buildXlsx } from './sheet/export.js';
-import { colName, cellName, evaluateFormula, literalValue, formatValue, isError, CellError } from './sheet/formula.js';
+import { setupVersions, replaceText, replaceMap } from './common/versions.js';
+import {
+  colName, cellName, evaluateFormula, literalValue, formatValue, formatCell, isError, CellError, shiftRefs,
+} from './sheet/formula.js';
 
 const ROWS = 100;
 const COLS = 26;
@@ -29,9 +33,10 @@ const doc = new Y.Doc();
 const cells = doc.getMap('cells');
 const styles = doc.getMap('styles');
 const cols = doc.getMap('cols');
+const merges = doc.getMap('merges');
 const awareness = new Awareness(doc);
 // captureTimeout 0: 빠르게 이어서 해도 동작마다 따로 실행 취소
-const undoManager = new Y.UndoManager([cells, styles, cols], { trackedOrigins: new Set([LOCAL]), captureTimeout: 0 });
+const undoManager = new Y.UndoManager([cells, styles, cols, merges],{ trackedOrigins: new Set([LOCAL]), captureTimeout: 0 });
 
 const key = (r, c) => `${r},${c}`;
 
@@ -101,14 +106,14 @@ applyWidths();
 const rawOf = (r, c) => cells.get(key(r, c)) ?? '';
 
 /** 모든 셀 값 계산 (수식은 참조를 따라가며, 순환 참조는 #CYCLE!) */
-const computeAll = () => {
+const computeAll = (src = cells) => {
   const values = new Map();
   const visiting = new Set();
   const valueOf = (r, c) => {
     if (r < 0 || c < 0 || r >= ROWS || c >= COLS) return undefined;
     const k = key(r, c);
     if (values.has(k)) return values.get(k);
-    const raw = cells.get(k);
+    const raw = src.get(k);
     if (raw === undefined || !raw.startsWith('=') || raw.length === 1) {
       const v = literalValue(raw);
       values.set(k, v);
@@ -121,7 +126,7 @@ const computeAll = () => {
     values.set(k, v);
     return v;
   };
-  for (const k of cells.keys()) {
+  for (const k of src.keys()) {
     const [r, c] = k.split(',').map(Number);
     valueOf(r, c);
   }
@@ -138,16 +143,77 @@ const renderCells = () => {
     if (!td) continue;
     const v = values.get(k) ?? null;
     const st = styles.get(k) ?? {};
-    td.textContent = formatValue(v);
-    td.classList.toggle('num', typeof v === 'number');
-    td.classList.toggle('err', isError(v));
-    td.classList.toggle('bold', !!st.bold);
-    td.classList.toggle('italic', !!st.italic);
-    td.style.textAlign = st.align ?? '';
+    paintCell(td, v, st);
     td.title = isError(v) ? errorHint(v.code) : '';
   }
   shownKeys = keys;
   updateToolbar();
+};
+/** 셀 하나에 값과 서식 입히기 (편집 화면·버전 미리보기 공통) */
+const paintCell = (td, v, st) => {
+  td.textContent = formatCell(v, st.fmt);
+  td.classList.toggle('num', typeof v === 'number');
+  td.classList.toggle('err', isError(v));
+  td.classList.toggle('bold', !!st.bold);
+  td.classList.toggle('italic', !!st.italic);
+  td.classList.toggle('bordered', !!st.border);
+  td.style.textAlign = st.align ?? '';
+  td.style.color = st.color ?? '';
+  td.style.background = st.fill ?? '';
+};
+
+// ---------- 셀 병합 ----------
+/** (r, c)를 덮는 병합 { r, c, rs, cs } (없으면 null) */
+const mergeAt = (r, c) => {
+  const own = merges.get(key(r, c));
+  if (own) return { r, c, ...own };
+  for (const [k, m] of merges.entries()) {
+    const [mr, mc] = k.split(',').map(Number);
+    if (r >= mr && r < mr + m.rs && c >= mc && c < mc + m.cs) return { r: mr, c: mc, ...m };
+  }
+  return null;
+};
+/** 범위에 걸친 병합을 모두 감싸도록 넓히기 */
+const expandRange = (rg) => {
+  const out = { ...rg };
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [k, m] of merges.entries()) {
+      const [mr, mc] = k.split(',').map(Number);
+      const mr2 = mr + m.rs - 1;
+      const mc2 = mc + m.cs - 1;
+      if (mr > out.r2 || mr2 < out.r1 || mc > out.c2 || mc2 < out.c1) continue;
+      if (mr < out.r1 || mr2 > out.r2 || mc < out.c1 || mc2 > out.c2) {
+        out.r1 = Math.min(out.r1, mr); out.r2 = Math.max(out.r2, mr2);
+        out.c1 = Math.min(out.c1, mc); out.c2 = Math.max(out.c2, mc2);
+        changed = true;
+      }
+    }
+  }
+  return out;
+};
+let shownMerges = [];
+const renderMerges = () => {
+  for (const td of shownMerges) {
+    td.rowSpan = 1;
+    td.colSpan = 1;
+    td.classList.remove('covered');
+  }
+  shownMerges = [];
+  for (const [k, m] of merges.entries()) {
+    const [r, c] = k.split(',').map(Number);
+    for (let i = r; i < Math.min(r + m.rs, ROWS); i++) {
+      for (let j = c; j < Math.min(c + m.cs, COLS); j++) {
+        const td = cellEls[i][j];
+        if (i === r && j === c) {
+          td.rowSpan = m.rs;
+          td.colSpan = m.cs;
+        } else td.classList.add('covered');
+        shownMerges.push(td);
+      }
+    }
+  }
 };
 const errorHint = (code) => ({
   '#ERROR!': '수식 문법이 잘못되었습니다.',
@@ -162,20 +228,27 @@ const errorHint = (code) => ({
 // active: 입력 대상 셀, anchor: 범위 선택 시작점. 범위 = anchor ~ active
 let active = { r: 0, c: 0 };
 let anchor = { r: 0, c: 0 };
-const range = () => ({
+const range = () => expandRange({
   r1: Math.min(anchor.r, active.r), r2: Math.max(anchor.r, active.r),
   c1: Math.min(anchor.c, active.c), c2: Math.max(anchor.c, active.c),
 });
+/** 입력 대상 셀이 차지하는 칸 (병합이면 병합 전체) */
+const activeRange = () => {
+  const m = mergeAt(active.r, active.c);
+  return m
+    ? { r1: m.r, c1: m.c, r2: m.r + m.rs - 1, c2: m.c + m.cs - 1 }
+    : { r1: active.r, c1: active.c, r2: active.r, c2: active.c };
+};
 const clamp = (v, max) => Math.max(0, Math.min(max - 1, v));
 
-/** 셀 범위의 표 안 위치 (표 왼쪽 위 기준 px) */
+/** 셀 범위의 표 안 위치 (표 왼쪽 위 기준 px). 병합으로 숨은 칸도 있으니 머리글 위치로 잰다 */
 const boxOf = ({ r1, c1, r2, c2 }) => {
-  const a = cellEls[r1][c1];
-  const b = cellEls[r2][c2];
+  const left = colHeads[c1].offsetLeft;
+  const top = rowHeads[r1].offsetTop;
   return {
-    left: a.offsetLeft, top: a.offsetTop,
-    width: b.offsetLeft + b.offsetWidth - a.offsetLeft,
-    height: b.offsetTop + b.offsetHeight - a.offsetTop,
+    left, top,
+    width: colHeads[c2].offsetLeft + colHeads[c2].offsetWidth - left,
+    height: rowHeads[r2].offsetTop + rowHeads[r2].offsetHeight - top,
   };
 };
 const placeBox = (el, box) => {
@@ -192,12 +265,14 @@ selLayer.append(selBox, activeBox);
 const renderSelection = () => {
   const rg = range();
   placeBox(selBox, boxOf(rg));
-  selBox.hidden = rg.r1 === rg.r2 && rg.c1 === rg.c2;
-  placeBox(activeBox, boxOf({ r1: active.r, c1: active.c, r2: active.r, c2: active.c }));
+  const ar = activeRange();
+  const single = rg.r1 === ar.r1 && rg.r2 === ar.r2 && rg.c1 === ar.c1 && rg.c2 === ar.c2;
+  selBox.hidden = single;
+  placeBox(activeBox, boxOf(ar));
   if (!editing) placeEditor();
   for (const th of colHeads) th.classList.toggle('on', th.dataset.c >= rg.c1 && th.dataset.c <= rg.c2);
   for (const th of rowHeads) th.classList.toggle('on', th.dataset.r >= rg.r1 && th.dataset.r <= rg.r2);
-  cellNameEl.textContent = rg.r1 === rg.r2 && rg.c1 === rg.c2
+  cellNameEl.textContent = single
     ? cellName(active.r, active.c)
     : `${cellName(rg.r1, rg.c1)}:${cellName(rg.r2, rg.c2)}`;
   if (document.activeElement !== formulaInput) formulaInput.value = rawOf(active.r, active.c);
@@ -222,6 +297,9 @@ const scrollIntoView = () => {
 
 const select = (r, c, extend = false) => {
   active = { r: clamp(r, ROWS), c: clamp(c, COLS) };
+  // 병합으로 가려진 칸이면 병합 왼쪽 위로 (범위 늘리기 중에는 그대로)
+  const m = extend ? null : mergeAt(active.r, active.c);
+  if (m) active = { r: m.r, c: m.c };
   if (!extend) anchor = { ...active };
   renderSelection();
   scrollIntoView();
@@ -271,7 +349,8 @@ const applyRole = () => {
   titleInput.readOnly = !can;
   formulaInput.readOnly = !can;
   document.body.classList.toggle('read-only', !can);
-  for (const b of toolbar.querySelectorAll('button')) b.disabled = !can;
+  for (const b of toolbar.querySelectorAll('button, select')) b.disabled = !can;
+  if (!can) for (const id of ['palette', 'sheet-menu']) document.getElementById(id).hidden = true;
   roleBadge.hidden = can;
   shareBtn.hidden = role.get() !== 'OWNER';
 };
@@ -301,7 +380,7 @@ const clearRange = () => writeCells(() => {
 let editing = null;
 
 const placeEditor = () => {
-  const box = boxOf({ r1: active.r, c1: active.c, r2: active.r, c2: active.c });
+  const box = boxOf(activeRange());
   editor.style.left = `${box.left}px`;
   editor.style.top = `${box.top}px`;
   editor.style.minWidth = `${box.width}px`;
@@ -351,6 +430,13 @@ editor.addEventListener('input', () => {
   fitEditor();
 });
 
+/** 한 칸 이동. 병합된 칸에서는 병합 바깥으로 넘어간다 */
+const step = (dr, dc) => {
+  const ar = activeRange();
+  const r = dr > 0 ? ar.r2 + 1 : dr < 0 ? ar.r1 - 1 : active.r;
+  const c = dc > 0 ? ar.c2 + 1 : dc < 0 ? ar.c1 - 1 : active.c;
+  select(r, c);
+};
 const moveKeys = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
 
 editor.addEventListener('keydown', (e) => {
@@ -361,11 +447,11 @@ editor.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       commitEdit();
-      select(active.r + (e.shiftKey ? -1 : 1), active.c);
+      step(e.shiftKey ? -1 : 1, 0);
     } else if (e.key === 'Tab') {
       e.preventDefault();
       commitEdit();
-      select(active.r, active.c + (e.shiftKey ? -1 : 1));
+      step(0, e.shiftKey ? -1 : 1);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       cancelEdit();
@@ -373,7 +459,7 @@ editor.addEventListener('keydown', (e) => {
       e.preventDefault();
       commitEdit();
       const [dr, dc] = moveKeys[e.key];
-      select(active.r + dr, active.c + dc);
+      step(dr, dc);
     }
     return;
   }
@@ -385,15 +471,17 @@ editor.addEventListener('keydown', (e) => {
       const r = dr ? (dr > 0 ? ROWS - 1 : 0) : active.r;
       const c = dc ? (dc > 0 ? COLS - 1 : 0) : active.c;
       select(r, c, e.shiftKey);
+    } else if (e.shiftKey) {
+      select(active.r + dr, active.c + dc, true);
     } else {
-      select(active.r + dr, active.c + dc, e.shiftKey);
+      step(dr, dc);
     }
   } else if (e.key === 'Enter') {
     e.preventDefault();
-    select(active.r + (e.shiftKey ? -1 : 1), active.c);
+    step(e.shiftKey ? -1 : 1, 0);
   } else if (e.key === 'Tab') {
     e.preventDefault();
-    select(active.r, active.c + (e.shiftKey ? -1 : 1));
+    step(0, e.shiftKey ? -1 : 1);
   } else if (e.key === 'F2') {
     e.preventDefault();
     startEdit('edit', rawOf(active.r, active.c));
@@ -578,27 +666,374 @@ const updateStyle = (patch) => writeCells(() => {
 });
 const toggleStyle = (name) => updateStyle({ [name]: !styleOf(active.r, active.c)[name] });
 
-toolbar.addEventListener('mousedown', (e) => e.preventDefault()); // 누를 때 셀 포커스 유지
+// ---------- 팝업 (색 고르기, 행·열 메뉴) ----------
+const palette = document.getElementById('palette');
+const menu = document.getElementById('sheet-menu');
+const numFmt = document.getElementById('num-fmt');
+const COLORS = [
+  '#111827', '#4b5563', '#9ca3af', '#ffffff', '#dc2626', '#ea580c', '#ca8a04', '#16a34a',
+  '#0891b2', '#2563eb', '#7c3aed', '#db2777', '#fee2e2', '#ffedd5', '#fef9c3', '#dcfce7',
+  '#cffafe', '#dbeafe', '#ede9fe', '#fce7f3', '#fecaca', '#fde68a', '#bbf7d0', '#bfdbfe',
+];
+const closePops = () => {
+  palette.hidden = true;
+  menu.hidden = true;
+};
+const openPop = (el, x, y) => {
+  closePops();
+  el.hidden = false;
+  // 화면 밖으로 나가지 않게
+  el.style.left = `${Math.max(4, Math.min(x, window.innerWidth - el.offsetWidth - 8))}px`;
+  el.style.top = `${Math.max(4, Math.min(y, window.innerHeight - el.offsetHeight - 8))}px`;
+};
+const openPalette = (btn, prop) => {
+  palette.replaceChildren();
+  for (const color of COLORS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.style.background = color;
+    b.title = color;
+    b.addEventListener('click', () => {
+      updateStyle({ [prop]: color });
+      closePops();
+      focusGrid();
+    });
+    palette.append(b);
+  }
+  const reset = Object.assign(document.createElement('button'), { type: 'button', className: 'reset' });
+  reset.textContent = prop === 'color' ? '기본 글자색' : '채우기 없음';
+  reset.addEventListener('click', () => {
+    updateStyle({ [prop]: null });
+    closePops();
+    focusGrid();
+  });
+  palette.append(reset);
+  const rect = btn.getBoundingClientRect();
+  openPop(palette, rect.left, rect.bottom + 4);
+};
+for (const pop of [palette, menu]) pop.addEventListener('mousedown', (e) => e.preventDefault());
+document.addEventListener('mousedown', (e) => {
+  if (!palette.contains(e.target) && !menu.contains(e.target) && !e.target.closest('[data-pop], #rowcol')) closePops();
+});
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePops(); });
+wrap.addEventListener('scroll', closePops);
+
+// ---------- 셀 병합 ----------
+const toggleMerge = () => {
+  if (!role.canEdit()) return;
+  const rg = range();
+  const own = merges.get(key(rg.r1, rg.c1));
+  // 이미 그 병합 하나만 골랐으면 해제
+  if (own && rg.r2 - rg.r1 + 1 === own.rs && rg.c2 - rg.c1 + 1 === own.cs) {
+    writeCells(() => merges.delete(key(rg.r1, rg.c1)));
+    renderSelection();
+    return;
+  }
+  if (rg.r1 === rg.r2 && rg.c1 === rg.c2) {
+    toast('병합할 셀을 두 칸 이상 선택하세요.');
+    return;
+  }
+  let others = 0;
+  for (let r = rg.r1; r <= rg.r2; r++) {
+    for (let c = rg.c1; c <= rg.c2; c++) if ((r !== rg.r1 || c !== rg.c1) && rawOf(r, c) !== '') others++;
+  }
+  if (others && !confirm('병합하면 왼쪽 위 셀의 값만 남고 나머지 값은 지워집니다. 계속할까요?')) return;
+  writeCells(() => {
+    for (const [k] of [...merges.entries()]) {
+      const [mr, mc] = k.split(',').map(Number);
+      if (mr >= rg.r1 && mr <= rg.r2 && mc >= rg.c1 && mc <= rg.c2) merges.delete(k);
+    }
+    for (let r = rg.r1; r <= rg.r2; r++) {
+      for (let c = rg.c1; c <= rg.c2; c++) if (r !== rg.r1 || c !== rg.c1) cells.delete(key(r, c));
+    }
+    merges.set(key(rg.r1, rg.c1), { rs: rg.r2 - rg.r1 + 1, cs: rg.c2 - rg.c1 + 1 });
+  });
+  anchor = { r: rg.r1, c: rg.c1 };
+  active = { ...anchor };
+  renderSelection();
+};
+
+// ---------- 행·열 삽입/삭제 ----------
+/** 한 축의 위치 p를 옮긴 결과 (삭제된 위치면 null) */
+const shiftPos = (p, at, count) => {
+  if (count > 0) return p >= at ? p + count : p;
+  if (p < at) return p;
+  if (p >= at - count) return p + count;
+  return null;
+};
+/** map을 entries 목록과 똑같이 맞추기 (바뀐 것만 쓴다) */
+const syncMap = (map, entries) => {
+  const next = new Map(entries);
+  for (const k of [...map.keys()]) if (!next.has(k)) map.delete(k);
+  for (const [k, v] of next) if (JSON.stringify(map.get(k)) !== JSON.stringify(v)) map.set(k, v);
+};
+/**
+ * axis 'row' | 'col' 방향으로 at 위치에 count칸 삽입(count > 0) 또는 삭제(count < 0).
+ * 셀 내용·서식·병합·열 너비가 함께 옮겨지고, 수식의 참조도 따라 고쳐진다.
+ */
+const shiftGrid = (axis, at, count) => {
+  if (!role.canEdit()) return;
+  const limit = axis === 'row' ? ROWS : COLS;
+  const moveKey = (k) => {
+    const [r, c] = k.split(',').map(Number);
+    const p = shiftPos(axis === 'row' ? r : c, at, count);
+    if (p === null) return null;
+    return axis === 'row' ? key(p, c) : key(r, p);
+  };
+  if (count > 0) {
+    // 끝에서 밀려나는 칸에 내용이 있으면 거절
+    for (const k of [...cells.keys(), ...merges.keys()]) {
+      const [r, c] = k.split(',').map(Number);
+      const m = merges.get(k);
+      const last = (axis === 'row' ? r + (m ? m.rs - 1 : 0) : c + (m ? m.cs - 1 : 0));
+      if (last >= at && last + count >= limit) {
+        toast(`표 끝(${axis === 'row' ? `${ROWS}행` : `${colName(COLS - 1)}열`})에 내용이 있어 더 넣을 수 없습니다.`);
+        return;
+      }
+    }
+  }
+  writeCells(() => {
+    const nextCells = [];
+    for (const [k, raw] of cells.entries()) {
+      const nk = moveKey(k);
+      if (nk === null) continue;
+      const fixed = raw.startsWith('=') ? `=${shiftRefs(raw.slice(1), axis, at, count)}` : raw;
+      nextCells.push([nk, fixed]);
+    }
+    const nextStyles = [];
+    for (const [k, st] of styles.entries()) {
+      const nk = moveKey(k);
+      if (nk !== null) nextStyles.push([nk, st]);
+    }
+    const nextMerges = [];
+    for (const [k, m] of merges.entries()) {
+      const [r, c] = k.split(',').map(Number);
+      const start = axis === 'row' ? r : c;
+      const end = start + (axis === 'row' ? m.rs : m.cs) - 1;
+      let s;
+      let e;
+      if (count > 0) {
+        s = start >= at ? start + count : start;
+        e = end >= at ? end + count : end;
+      } else {
+        s = shiftPos(start, at, count) ?? at;
+        e = shiftPos(end, at, count) ?? at - 1;
+      }
+      if (e < s) continue;
+      const nm = axis === 'row' ? { rs: e - s + 1, cs: m.cs } : { rs: m.rs, cs: e - s + 1 };
+      if (nm.rs * nm.cs > 1) nextMerges.push([axis === 'row' ? key(s, c) : key(r, s), nm]);
+    }
+    // 표 밖으로 밀려난 칸은 버린다 (내용은 위에서 막았으니 서식만 있을 수 있다)
+    const inGrid = ([k]) => {
+      const [r, c] = k.split(',').map(Number);
+      return r < ROWS && c < COLS;
+    };
+    syncMap(cells, nextCells.filter(inGrid));
+    syncMap(styles, nextStyles.filter(inGrid));
+    syncMap(merges, nextMerges);
+    if (axis === 'col') {
+      const nextCols = [];
+      for (const [k, w] of cols.entries()) {
+        const p = shiftPos(Number(k), at, count);
+        if (p !== null && p < COLS) nextCols.push([String(p), w]);
+      }
+      syncMap(cols, nextCols);
+    }
+  });
+};
+
+/** 행·열 메뉴 (툴바 버튼과 오른쪽 클릭 공통) */
+const openRowColMenu = (x, y) => {
+  const rg = range();
+  const rows = rg.r2 - rg.r1 + 1;
+  const colsN = rg.c2 - rg.c1 + 1;
+  const can = role.canEdit();
+  const own = merges.get(key(rg.r1, rg.c1));
+  const merged = own && own.rs === rows && own.cs === colsN;
+  const rowLabel = rows > 1 ? `${rows}행` : '행';
+  const colLabel = colsN > 1 ? `${colsN}열` : '열';
+  const items = [
+    [`위에 ${rowLabel} 삽입`, () => shiftGrid('row', rg.r1, rows)],
+    [`아래에 ${rowLabel} 삽입`, () => shiftGrid('row', rg.r2 + 1, rows)],
+    [`${rows > 1 ? `${rg.r1 + 1}~${rg.r2 + 1}행` : `${rg.r1 + 1}행`} 삭제`, () => shiftGrid('row', rg.r1, -rows)],
+    null,
+    [`왼쪽에 ${colLabel} 삽입`, () => shiftGrid('col', rg.c1, colsN)],
+    [`오른쪽에 ${colLabel} 삽입`, () => shiftGrid('col', rg.c2 + 1, colsN)],
+    [`${colsN > 1 ? `${colName(rg.c1)}~${colName(rg.c2)}열` : `${colName(rg.c1)}열`} 삭제`, () => shiftGrid('col', rg.c1, -colsN)],
+    null,
+    [merged ? '병합 해제' : '셀 병합', toggleMerge, !merged && rows * colsN < 2],
+  ];
+  menu.replaceChildren();
+  for (const item of items) {
+    if (!item) {
+      menu.append(document.createElement('hr'));
+      continue;
+    }
+    const [label, run, disabled] = item;
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label });
+    b.setAttribute('role', 'menuitem');
+    b.disabled = !can || !!disabled;
+    b.addEventListener('click', () => {
+      closePops();
+      if (editing) commitEdit();
+      run();
+      focusGrid();
+    });
+    menu.append(b);
+  }
+  openPop(menu, x, y);
+};
+table.addEventListener('contextmenu', (e) => {
+  const td = e.target.closest('td');
+  const colHead = e.target.closest('.col-head');
+  const rowHead = e.target.closest('.row-head');
+  if (!td && !colHead && !rowHead) return;
+  e.preventDefault();
+  if (editing) commitEdit();
+  // 선택 범위 밖을 누르면 그 칸(행·열)을 선택
+  const rg = range();
+  if (td) {
+    const r = Number(td.dataset.r);
+    const c = Number(td.dataset.c);
+    if (r < rg.r1 || r > rg.r2 || c < rg.c1 || c > rg.c2) select(r, c);
+  } else if (colHead) {
+    const c = Number(colHead.dataset.c);
+    if (c < rg.c1 || c > rg.c2 || rg.r1 !== 0 || rg.r2 !== ROWS - 1) {
+      anchor = { r: 0, c };
+      active = { r: ROWS - 1, c };
+      renderSelection();
+    }
+  } else {
+    const r = Number(rowHead.dataset.r);
+    if (r < rg.r1 || r > rg.r2 || rg.c1 !== 0 || rg.c2 !== COLS - 1) {
+      anchor = { r, c: 0 };
+      active = { r, c: COLS - 1 };
+      renderSelection();
+    }
+  }
+  focusGrid();
+  openRowColMenu(e.clientX, e.clientY);
+});
+
+toolbar.addEventListener('mousedown', (e) => {
+  if (e.target.closest('select')) return; // 선택 상자는 열려야 한다
+  e.preventDefault(); // 누를 때 셀 포커스 유지
+});
 toolbar.addEventListener('click', (e) => {
   const btn = e.target.closest('button');
   if (!btn) return;
   if (editing) commitEdit();
+  if (btn.dataset.pop) {
+    if (!palette.hidden && palette.dataset.for === btn.dataset.pop) closePops();
+    else {
+      openPalette(btn, btn.dataset.pop);
+      palette.dataset.for = btn.dataset.pop;
+    }
+    return;
+  }
+  closePops();
+  if (btn.id === 'rowcol') {
+    const rect = btn.getBoundingClientRect();
+    openRowColMenu(rect.left, rect.bottom + 4);
+    return;
+  }
   if (btn.dataset.style) toggleStyle(btn.dataset.style);
   else if (btn.dataset.align) {
     const cur = styleOf(active.r, active.c).align;
     updateStyle({ align: cur === btn.dataset.align ? null : btn.dataset.align });
-  } else if (btn.id === 'undo') undoManager.undo();
+  } else if (btn.id === 'merge') toggleMerge();
+  else if (btn.id === 'undo') undoManager.undo();
   else if (btn.id === 'redo') undoManager.redo();
   focusGrid();
 });
+numFmt.addEventListener('change', () => {
+  if (editing) commitEdit();
+  updateStyle({ fmt: numFmt.value || null });
+  focusGrid();
+});
+const colorBar = document.getElementById('color-bar');
+const fillBar = document.getElementById('fill-bar');
 const updateToolbar = () => {
   const st = styleOf(active.r, active.c);
   for (const b of toolbar.querySelectorAll('[data-style]')) b.classList.toggle('on', !!st[b.dataset.style]);
   for (const b of toolbar.querySelectorAll('[data-align]')) b.classList.toggle('on', st.align === b.dataset.align);
+  numFmt.value = st.fmt ?? '';
+  colorBar.style.background = st.color ?? '#111827';
+  fillBar.style.background = st.fill ?? '#fde68a';
+  document.getElementById('merge').classList.toggle('on', !!merges.get(key(active.r, active.c)));
 };
 
 // ---------- 제목, 최근 문서 ----------
 const ytitle = bindTitle(doc, titleInput, '제목 없는 스프레드시트');
+
+// ---------- 버전 기록 ----------
+/** 버전 미리보기: 내용이 있는 범위만 값으로 표 그리기 */
+const renderSheetPreview = (vdoc, container) => {
+  const vcells = vdoc.getMap('cells');
+  const vstyles = vdoc.getMap('styles');
+  const values = computeAll(vcells);
+  let maxR = 0;
+  let maxC = 0;
+  for (const k of vcells.keys()) {
+    const [r, c] = k.split(',').map(Number);
+    maxR = Math.max(maxR, r);
+    maxC = Math.max(maxC, c);
+  }
+  const title = document.createElement('h1');
+  title.className = 'version-doc-title';
+  title.textContent = vdoc.getText('title').toString().trim() || '제목 없는 스프레드시트';
+  const t = document.createElement('table');
+  t.className = 'grid version-grid';
+  const head = t.createTHead().insertRow();
+  head.append(document.createElement('th'));
+  for (let c = 0; c <= Math.max(maxC, 4); c++) {
+    const th = document.createElement('th');
+    th.textContent = colName(c);
+    head.append(th);
+  }
+  const body = t.createTBody();
+  for (let r = 0; r <= Math.max(maxR, 9); r++) {
+    const tr = body.insertRow();
+    const th = document.createElement('th');
+    th.className = 'row-head';
+    th.textContent = r + 1;
+    tr.append(th);
+    for (let c = 0; c <= Math.max(maxC, 4); c++) {
+      const td = tr.insertCell();
+      const v = values.get(key(r, c)) ?? null;
+      paintCell(td, v, vstyles.get(key(r, c)) ?? {});
+    }
+  }
+  for (const [k, m] of vdoc.getMap('merges').entries()) {
+    const [r, c] = k.split(',').map(Number);
+    for (let i = r; i < r + m.rs; i++) {
+      for (let j = c; j < c + m.cs; j++) {
+        const td = body.rows[i]?.cells[j + 1];
+        if (!td) continue;
+        if (i === r && j === c) {
+          td.rowSpan = m.rs;
+          td.colSpan = m.cs;
+        } else td.classList.add('covered');
+      }
+    }
+  }
+  container.append(title, t);
+};
+setupVersions({
+  roomId,
+  doc,
+  canEdit: () => role.canEdit(),
+  toast,
+  authorName: () => awareness.getLocalState()?.user?.name,
+  renderPreview: renderSheetPreview,
+  restore: (vdoc) => {
+    replaceMap(cells, vdoc.getMap('cells'));
+    replaceMap(styles, vdoc.getMap('styles'));
+    replaceMap(cols, vdoc.getMap('cols'));
+    replaceMap(merges, vdoc.getMap('merges'));
+    replaceText(doc.getText('title'), vdoc.getText('title'));
+  },
+});
 
 // ---------- 내보내기 ----------
 const exportTitle = () => ytitle.toString().trim() || '제목 없는 스프레드시트';
@@ -606,9 +1041,9 @@ const widthOf = (c) => cols.get(String(c)) ?? DEFAULT_WIDTH;
 setupExportMenu([
   {
     label: 'Excel (.xlsx)',
-    hint: '수식은 수식 그대로, 열 너비 포함',
+    hint: '수식·열 너비·병합·숫자 형식 포함 (색·테두리 제외)',
     run: async () => {
-      const blob = await buildXlsx(cells, computeAll(), widthOf, exportTitle());
+      const blob = await buildXlsx(cells, computeAll(), widthOf, exportTitle(), styles, merges);
       downloadBlob(blob, fileNameOf(exportTitle(), 'xlsx'));
     },
   },
@@ -634,6 +1069,18 @@ cells.observe(() => {
   if (!editing && document.activeElement !== formulaInput) formulaInput.value = rawOf(active.r, active.c);
 });
 styles.observe(renderCells);
+merges.observe(() => {
+  renderMerges();
+  // 선택 칸이 새 병합에 가려졌으면 병합 왼쪽 위로
+  const m = mergeAt(active.r, active.c);
+  if (m && (m.r !== active.r || m.c !== active.c) && anchor.r === active.r && anchor.c === active.c) {
+    active = { r: m.r, c: m.c };
+    anchor = { ...active };
+  }
+  renderSelection();
+  renderRemoteSelections();
+  updateToolbar();
+});
 cols.observe(() => {
   applyWidths();
   renderSelection();
@@ -646,6 +1093,7 @@ await setupPresence({ doc, awareness, origin: () => table, toast });
 awareness.on('change', renderRemoteSelections);
 
 applyRole();
+renderMerges();
 renderCells();
 renderSelection();
 focusGrid();

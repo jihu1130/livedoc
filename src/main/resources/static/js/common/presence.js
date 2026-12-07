@@ -64,7 +64,10 @@ export const setupPresence = async ({ doc, awareness, origin, toast }) => {
   // joinedAt: 이름·색이 겹치면 늦게 들어온 사람이 바꾼다 (같으면 clientId가 큰 쪽)
   const account = await getMe();
   let me = { ...pickIdentity([]), joinedAt: Date.now(), member: !!account };
-  if (account) me.name = account.nickname;
+  if (account) {
+    me.name = account.nickname;
+    me.account = account.username; // 같은 계정의 다른 창을 한 사람으로 묶기 위해
+  }
   awareness.setLocalStateField('user', me); // y-quill은 user.name / user.color 로 커서를 그림
 
   // 겹칠 때 누가 양보하나: 회원 이름이 손님보다 우선, 그다음은 먼저 들어온 사람
@@ -123,7 +126,14 @@ export const setupPresence = async ({ doc, awareness, origin, toast }) => {
   // ---------- 접속자 목록 ----------
   const usersEl = document.getElementById('users');
   const renderUsers = () => {
-    const others = otherUsers();
+    // 같은 계정으로 여러 창을 열어도 한 명으로 (내 계정의 다른 창은 빼고)
+    const seen = new Set(me.account ? [me.account] : []);
+    const others = otherUsers().filter((u) => {
+      if (!u.account) return true;
+      if (seen.has(u.account)) return false;
+      seen.add(u.account);
+      return true;
+    });
     usersEl.replaceChildren(...others.slice(0, MAX_AVATARS).map((u) => avatar(u)));
     if (others.length > MAX_AVATARS) {
       const rest = others.slice(MAX_AVATARS);

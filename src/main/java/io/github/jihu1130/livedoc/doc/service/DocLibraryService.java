@@ -6,6 +6,7 @@ import io.github.jihu1130.livedoc.doc.domain.Document;
 import io.github.jihu1130.livedoc.doc.repository.DocImageRepository;
 import io.github.jihu1130.livedoc.doc.repository.DocMemberRepository;
 import io.github.jihu1130.livedoc.doc.repository.DocUpdateRepository;
+import io.github.jihu1130.livedoc.doc.repository.DocVersionRepository;
 import io.github.jihu1130.livedoc.doc.repository.DocumentRepository;
 import io.github.jihu1130.livedoc.doc.service.DocAccessService.AccessException;
 import io.github.jihu1130.livedoc.user.repository.RecentDocRepository;
@@ -50,15 +51,18 @@ public class DocLibraryService {
     private final DocUpdateRepository updates;
     private final DocImageRepository images;
     private final RecentDocRepository recents;
+    private final DocVersionRepository versions;
     private final DocAccessService access;
 
     public DocLibraryService(DocumentRepository documents, DocMemberRepository members, DocUpdateRepository updates,
-                             DocImageRepository images, RecentDocRepository recents, DocAccessService access) {
+                             DocImageRepository images, RecentDocRepository recents, DocVersionRepository versions,
+                             DocAccessService access) {
         this.documents = documents;
         this.members = members;
         this.updates = updates;
         this.images = images;
         this.recents = recents;
+        this.versions = versions;
         this.access = access;
     }
 
@@ -108,6 +112,7 @@ public class DocLibraryService {
         images.deleteAllInRoom(roomId);
         members.deleteAllInRoom(roomId);
         recents.deleteAllInRoom(roomId);
+        versions.deleteAllInRoom(roomId);
         documents.delete(doc);
     }
 }

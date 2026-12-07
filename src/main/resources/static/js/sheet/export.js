@@ -1,5 +1,5 @@
 // 스프레드시트 → Excel(.xlsx) / CSV 파일
-import { formatValue, isError } from './formula.js';
+import { formatValue, isError, NUMBER_FORMATS } from './formula.js';
 
 const XLSX_URL = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs';
 
@@ -31,9 +31,10 @@ export const buildCsv = (cells, values) => {
 
 /**
  * Excel: 수식은 수식 그대로(계산된 값도 함께) 넣어서 Excel에서 다시 계산된다.
- * colWidths: 열 번호 → 너비(px)
+ * colWidths: 열 번호 → 너비(px), styles: 숫자 표시 형식(fmt), merges: 셀 병합
+ * (글자색·채우기·테두리는 무료판 SheetJS가 지원하지 않아 빠진다)
  */
-export const buildXlsx = async (cells, values, colWidths, sheetName) => {
+export const buildXlsx = async (cells, values, colWidths, sheetName, styles = new Map(), merges = new Map()) => {
   const XLSX = await import(XLSX_URL);
   const { maxR, maxC } = usedSize(cells);
   const ws = {};
@@ -47,9 +48,17 @@ export const buildXlsx = async (cells, values, colWidths, sheetName) => {
     else if (isError(v)) Object.assign(cell, { t: 's', v: v.code });
     else Object.assign(cell, { t: 's', v: v === null ? '' : String(v) });
     if (raw.startsWith('=') && raw.length > 1) cell.f = raw.slice(1);
+    const fmt = NUMBER_FORMATS[styles.get(k)?.fmt];
+    if (fmt && cell.t === 'n') cell.z = fmt.excel;
     ws[XLSX.utils.encode_cell({ r, c })] = cell;
   }
   ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(maxR, 0), c: Math.max(maxC, 0) } });
+  const mergeList = [];
+  for (const [k, m] of merges.entries()) {
+    const [r, c] = k.split(',').map(Number);
+    mergeList.push({ s: { r, c }, e: { r: r + m.rs - 1, c: c + m.cs - 1 } });
+  }
+  if (mergeList.length) ws['!merges'] = mergeList;
   ws['!cols'] = Array.from({ length: Math.max(maxC + 1, 1) }, (_, c) => ({ wpx: colWidths(c) }));
   const wb = XLSX.utils.book_new();
   // 시트 이름: 31자, []:*?/\ 불가
