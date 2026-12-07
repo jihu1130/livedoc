@@ -15,6 +15,9 @@ class Room {
     WebSocketSession snapshotRequestedFrom;
     Long snapshotCoversUpTo;
 
+    /** 문서의 수정 시각을 마지막으로 DB에 기록한 때 (자주 쓰지 않도록) */
+    long updatedSavedAt;
+
     Room(String id) {
         this.id = id;
     }

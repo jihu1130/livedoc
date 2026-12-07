@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>내 문서함 · LiveDoc</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="library-body">
+  <header class="topbar">
+    <div class="brand">
+      <a class="home-link" href="/" title="처음 화면으로">
+        <span class="logo">L</span>
+        <span class="title">LiveDoc</span>
+      </a>
+    </div>
+    <div class="auth-box" id="auth-box"></div>
+  </header>
+
+  <main class="library">
+    <div class="library-head">
+      <h1>내 문서함</h1>
+      <div class="library-new">
+        <button class="btn" type="button" data-new="DOC"><span class="type-icon small doc">W</span>새 문서</button>
+        <button class="btn" type="button" data-new="SHEET"><span class="type-icon small sheet">X</span>새 스프레드시트</button>
+      </div>
+    </div>
+
+    <div class="library-bar">
+      <div class="tabs library-tabs" role="tablist">
+        <button class="tab active" type="button" role="tab" data-filter="owned" aria-selected="true">내가 만든 문서</button>
+        <button class="tab" type="button" role="tab" data-filter="shared" aria-selected="false">공유받은 문서</button>
+      </div>
+      <input class="library-search" id="search" type="search" placeholder="제목으로 찾기" aria-label="제목으로 찾기" maxlength="100">
+      <select class="library-sort" id="sort" aria-label="정렬">
+        <option value="updated">최근 수정 순</option>
+        <option value="created">만든 날짜 순</option>
+        <option value="title">제목 순</option>
+      </select>
+    </div>
+
+    <section class="card library-card">
+      <ul class="library-list" id="list"></ul>
+      <p class="library-empty" id="empty" hidden></p>
+      <nav class="pager" id="pager" aria-label="페이지" hidden>
+        <button class="btn" id="prev" type="button" aria-label="이전 페이지">‹</button>
+        <span id="page-info"></span>
+        <button class="btn" id="next" type="button" aria-label="다음 페이지">›</button>
+      </nav>
+    </section>
+  </main>
+
+  <dialog class="share-dialog confirm-dialog" id="confirm">
+    <form method="dialog">
+      <h2>문서를 삭제할까요?</h2>
+      <p><b id="confirm-title"></b> 문서와 그 안의 내용·이미지·공유 설정이 모두 지워집니다. <b>되돌릴 수 없습니다.</b></p>
+      <p class="hint">지금 이 문서를 보고 있는 사람의 화면도 닫힙니다.</p>
+      <div class="confirm-actions">
+        <button class="btn" value="cancel">취소</button>
+        <button class="btn danger" value="ok">삭제</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script type="module" src="/js/docs.js"></script>
+</body>
+</html>

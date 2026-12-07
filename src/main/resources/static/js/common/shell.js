@@ -169,8 +169,24 @@ export const bindTitle = (doc, input, placeholder) => {
 export const trackRecent = (roomId, getTitle) => {
   recentDocs.touch(roomId, '', docType);
   let timer;
+  let sentTitle;
+  const update = () => {
+    const title = getTitle();
+    recentDocs.touch(roomId, title, docType);
+    // 문서함에 보일 제목도 서버에 알림 (편집 권한이 있을 때만 서버가 기록). 바뀌었을 때만
+    if (title !== sentTitle) {
+      sentTitle = title;
+      fetch(`/api/docs/${roomId}/title`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title }),
+      }).catch(() => {});
+    }
+  };
+  // 예전 문서도 문서함에 제목이 보이도록, 열고 나서 한 번 알림
+  setTimeout(update, 1500);
   return () => {
     clearTimeout(timer);
-    timer = setTimeout(() => recentDocs.touch(roomId, getTitle(), docType), 1000);
+    timer = setTimeout(update, 1000);
   };
 };

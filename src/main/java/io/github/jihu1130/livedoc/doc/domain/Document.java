@@ -32,6 +32,13 @@ public class Document {
     @Column(nullable = false)
     private LocalDateTime createdAt;
 
+    /** 마지막으로 본 제목 (제목은 Yjs 문서 안에 있어서 편집자 브라우저가 알려준다). 문서함 표시·검색용 */
+    @Column(length = 100)
+    private String title;
+
+    /** 마지막으로 내용이 바뀐 시각 (1분 단위로 갱신) */
+    private LocalDateTime updatedAt;
+
     protected Document() {
     }
 
@@ -40,6 +47,7 @@ public class Document {
         this.ownerId = ownerId;
         this.type = type;
         this.createdAt = LocalDateTime.now();
+        this.updatedAt = this.createdAt;
     }
 
     public String getRoomId() {
@@ -60,5 +68,25 @@ public class Document {
 
     public void setLinkAccess(LinkAccess linkAccess) {
         this.linkAccess = linkAccess;
+    }
+
+    public LocalDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public String getTitle() {
+        return title;
+    }
+
+    public void setTitle(String title) {
+        this.title = title;
+    }
+
+    public LocalDateTime getUpdatedAt() {
+        return updatedAt == null ? createdAt : updatedAt;
+    }
+
+    public void markUpdated() {
+        this.updatedAt = LocalDateTime.now();
     }
 }

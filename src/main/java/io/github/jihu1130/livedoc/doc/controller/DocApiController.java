@@ -8,6 +8,7 @@ import io.github.jihu1130.livedoc.doc.service.DocAccessService.AccessException;
 import io.github.jihu1130.livedoc.doc.service.DocAccessService.Member;
 import io.github.jihu1130.livedoc.doc.service.DocAccessService.Sharing;
 import io.github.jihu1130.livedoc.doc.service.DocService;
+import io.github.jihu1130.livedoc.doc.service.DocLibraryService;
 import io.github.jihu1130.livedoc.user.controller.AuthController;
 import io.github.jihu1130.livedoc.websocket.YjsRelayHandler;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,11 +26,14 @@ public class DocApiController {
 
     private final DocService docService;
     private final DocAccessService accessService;
+    private final DocLibraryService library;
     private final YjsRelayHandler relay;
 
-    public DocApiController(DocService docService, DocAccessService accessService, YjsRelayHandler relay) {
+    public DocApiController(DocService docService, DocAccessService accessService, DocLibraryService library,
+                            YjsRelayHandler relay) {
         this.docService = docService;
         this.accessService = accessService;
+        this.library = library;
         this.relay = relay;
     }
 
@@ -63,6 +67,23 @@ public class DocApiController {
         body.put("loggedIn", userId != null);
         body.put("type", docService.typeOf(roomId).map(Enum::name).orElse(null));
         return body;
+    }
+
+    record TitleRequest(String title) {}
+
+    /** 문서 화면이 지금 제목을 알려준다 (편집 권한이 있을 때만 기록, 문서함 표시·검색용) */
+    @PutMapping("/api/docs/" + ROOM + "/title")
+    public ResponseEntity<Void> title(@PathVariable String roomId, @RequestBody TitleRequest req, HttpServletRequest http) {
+        library.recordTitle(roomId, AuthController.currentUserId(http), req.title());
+        return ResponseEntity.noContent().build();
+    }
+
+    /** 문서 삭제 (소유자만). 접속 중인 사람들은 연결이 끊긴다 */
+    @DeleteMapping("/api/docs/" + ROOM)
+    public ResponseEntity<Void> delete(@PathVariable String roomId, HttpServletRequest http) {
+        library.delete(roomId, AuthController.currentUserId(http));
+        relay.closeRoom(roomId);
+        return ResponseEntity.noContent().build();
     }
 
     // ---------- 공유 설정 (소유자만) ----------

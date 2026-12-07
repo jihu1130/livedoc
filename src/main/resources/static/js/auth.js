@@ -19,8 +19,11 @@ export const logout = async () => {
 /** 로그인 후 지금 페이지로 돌아오는 로그인 화면 주소 */
 export const loginUrl = () => `/login.html?next=${encodeURIComponent(location.pathname + location.search)}`;
 
-/** 상단 오른쪽 로그인 영역: 로그인 전엔 "로그인" 버튼, 후엔 "별명 · 로그아웃" */
-export const renderAuthBox = async (el) => {
+/**
+ * 상단 오른쪽 로그인 영역: 로그인 전엔 "로그인" 버튼, 후엔 "별명 · 로그아웃".
+ * library: 로그인했을 때 "내 문서함" 링크도 보여줄지
+ */
+export const renderAuthBox = async (el, { library = false } = {}) => {
   const user = await getMe();
   if (!user) {
     const a = document.createElement('a');
@@ -39,5 +42,13 @@ export const renderAuthBox = async (el) => {
   out.type = 'button';
   out.textContent = '로그아웃';
   out.addEventListener('click', logout);
-  el.replaceChildren(name, out);
+  const items = [name, out];
+  if (library) {
+    const lib = document.createElement('a');
+    lib.className = 'btn';
+    lib.href = '/docs.html';
+    lib.textContent = '내 문서함';
+    items.unshift(lib);
+  }
+  el.replaceChildren(...items);
 };

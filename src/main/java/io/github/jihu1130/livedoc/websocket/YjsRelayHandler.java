@@ -44,6 +44,8 @@ import java.util.regex.Pattern;
 public class YjsRelayHandler extends BinaryWebSocketHandler {
 
     private static final int SNAPSHOT_THRESHOLD = 100;
+    /** 문서 수정 시각은 이 간격에 한 번만 기록 */
+    private static final long UPDATED_AT_INTERVAL_MS = 60_000;
     private static final byte TYPE_UPDATE = 0;
     private static final byte TYPE_SNAPSHOT = 1;
     private static final byte TYPE_AWARENESS = 2;
@@ -122,6 +124,11 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
 
     private void handleUpdate(Room room, WebSocketSession sender, byte[] update) throws IOException {
         Long id = docService.save(room.id, update);
+        long now = System.currentTimeMillis();
+        if (now - room.updatedSavedAt > UPDATED_AT_INTERVAL_MS) {
+            room.updatedSavedAt = now;
+            docService.markUpdated(room.id);
+        }
         broadcast(room, sender, withType(TYPE_UPDATE, update));
 
         // 기록이 많이 쌓였고 진행 중인 요청이 없으면 스냅샷 요청.
@@ -183,6 +190,23 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
                 }
             } catch (IOException ignored) {
                 // 이미 끊긴 연결은 afterConnectionClosed에서 정리됨
+            }
+        }
+    }
+
+    /** 문서가 삭제됐을 때 접속 중인 사람들의 연결을 끊는다 (브라우저는 '없는 문서' 화면을 보여준다) */
+    public void closeRoom(String roomId) {
+        Room room = rooms.remove(roomId);
+        if (room == null) return;
+        List<WebSocketSession> sessions;
+        synchronized (room) {
+            sessions = List.copyOf(room.sessions);
+        }
+        for (WebSocketSession s : sessions) {
+            try {
+                s.close(DOC_NOT_FOUND);
+            } catch (IOException ignored) {
+                // 이미 끊긴 연결
             }
         }
     }

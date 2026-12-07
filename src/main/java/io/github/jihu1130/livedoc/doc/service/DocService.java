@@ -66,6 +66,13 @@ public class DocService {
         for (String roomId : updates.findAllRoomIds()) {
             if (!documents.existsById(roomId)) documents.save(new Document(roomId, null, DocType.DOC));
         }
+        documents.fillMissingUpdatedAt();
+    }
+
+    /** 마지막 수정 시각 갱신 (중계 서버가 1분에 한 번 정도 부른다) */
+    @Transactional
+    public void markUpdated(String roomId) {
+        documents.touchUpdated(roomId);
     }
 
     @Transactional(readOnly = true)

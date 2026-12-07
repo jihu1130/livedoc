@@ -47,6 +47,12 @@
   - **최근 문서**: 열었던 문서를 제목·종류 아이콘과 함께 **5개씩 페이지로** 보여줍니다.
     - **로그인했으면 계정에 저장**됩니다("내 최근 문서"). 다른 브라우저·PC에서 로그인해도 같은 목록이 보입니다.
     - 로그인하지 않았으면 이 탭에만 저장되고, 탭마다 따로이며 탭을 닫으면 사라집니다.
+- **내 문서함** (`/docs.html`, 로그인 필요. 첫 화면 오른쪽 위 '내 문서함')
+  - **내가 만든 문서** / **공유받은 문서**(소유자가 공유 설정에서 내 아이디를 등록한 문서)를 나눠 봅니다. 공유받은 문서는 내 권한(편집 가능 / 보기 전용)이 함께 보입니다.
+  - 제목으로 찾기, 최근 수정 순 / 만든 날짜 순 / 제목 순 정렬, 20개씩 페이지.
+  - 링크 복사, **삭제**(만든 사람만). 삭제하면 내용·이미지·공유 설정·최근 문서 기록까지 지워지고 되돌릴 수 없으며, 그 문서를 보고 있던 사람의 화면은 '없는 문서'로 바뀝니다.
+  - 제목은 Yjs 문서 안에 있어서, 편집 권한이 있는 사람이 문서를 열거나 제목을 고치면 브라우저가 서버에 알려줍니다. 한 번도 열지 않은 예전 문서는 '제목 없는 문서'로 보입니다.
+  - 수정 시각은 내용이 바뀔 때 1분에 한 번 정도 기록합니다.
 - **문서 권한** (로그인해서 만든 문서만)
   - 만든 회원이 **소유자**입니다. 소유자는 상단 `공유` 버튼으로 권한을 정합니다.
   - **링크가 있는 사람**: `누구나 편집`(기본값) / `누구나 보기만` / `등록된 회원만 열기`
@@ -148,6 +154,9 @@ WebSocket 연결 시 로그인 세션의 회원 id를 함께 넘겨받아(`HttpS
 | `PUT /api/docs/{코드}/sharing/link` | 링크 권한 `{linkAccess: EDIT\|VIEW\|NONE}` |
 | `PUT /api/docs/{코드}/sharing/members` | 회원 등록·권한 변경 `{username, role: EDITOR\|VIEWER}` |
 | `DELETE /api/docs/{코드}/sharing/members/{아이디}` | 등록 해제 |
+| `PUT /api/docs/{코드}/title` | 지금 제목 알리기 `{title}` (편집 권한이 있을 때만 기록) |
+| `DELETE /api/docs/{코드}` | 문서 삭제 (소유자만) |
+| `GET /api/me/docs?filter=owned\|shared&q=&sort=updated\|created\|title&page=&size=` | 내 문서함 목록 (로그인 필요) |
 | `POST /api/docs/{코드}/images` | 이미지 올리기 (본문: 파일 그대로, `Content-Type: image/png` 등) → `{url}` |
 | `GET /api/images/{id}` | 이미지 보기 (그 문서를 열 수 있어야 함) |
 
@@ -161,16 +170,18 @@ src/main/java/io/github/jihu1130/livedoc/   # 기능별 패키지 → 그 안에
 │   └── SessionConfig.java         # 세션 쿠키(LIVEDOC_SESSION), '로그인 상태 유지' 쿠키
 ├── doc/                           # 문서 기능
 │   ├── controller/
-│   │   ├── DocApiController.java  # 문서 생성·존재 확인, 내 권한, 공유 설정 API
+│   │   ├── DocApiController.java  # 문서 생성·존재 확인, 내 권한, 제목 기록, 삭제, 공유 설정 API
+│   │   ├── DocLibraryController.java # GET /api/me/docs (내 문서함 목록)
 │   │   ├── DocPageController.java # /doc/{코드} → 종류에 맞는 편집 화면
 │   │   └── ImageController.java   # 문서 이미지 올리기·보기
 │   ├── service/
 │   │   ├── DocService.java        # 문서 생성/종류/존재 확인/저장/스냅샷 교체, 기존 방 등록
 │   │   ├── DocAccessService.java  # 권한 계산, 공유 설정 변경
-│   │   └── ImageService.java      # 이미지 형식·크기·권한 확인, 저장
+│   │   ├── ImageService.java      # 이미지 형식·크기·권한 확인, 저장
+│   │   └── DocLibraryService.java # 내 문서함 목록·검색·정렬, 제목 기록, 문서 삭제
 │   ├── repository/                # DocumentRepository, DocUpdateRepository, DocMemberRepository, DocImageRepository
 │   └── domain/
-│       ├── Document.java          # 문서 목록 (코드, 종류, 소유자, 링크 권한)
+│       ├── Document.java          # 문서 목록 (코드, 종류, 소유자, 링크 권한, 제목, 수정 시각)
 │       ├── DocUpdate.java         # Yjs 업데이트 (방 ID 포함)
 │       ├── DocMember.java         # 소유자가 등록한 회원과 권한
 │       ├── DocImage.java          # 문서에 넣은 이미지 파일
@@ -198,6 +209,7 @@ src/main/resources/
     ├── doc.html                   # 문서(워드) 편집 화면 + import map
     ├── sheet.html                 # 스프레드시트(엑셀) 편집 화면 + import map
     ├── login.html                 # 로그인 / 회원가입
+    ├── docs.html                  # 내 문서함
     ├── css/style.css              # 스타일
     └── js/
         ├── home.js                # 첫 화면 동작
@@ -211,6 +223,7 @@ src/main/resources/
         │   ├── sync.js            # WebSocket 연결, 메시지 처리
         │   └── share.js           # 공유 설정 창
         ├── login.js               # 로그인 / 회원가입 동작
+        ├── docs.js                # 내 문서함: 목록, 검색·정렬, 링크 복사, 삭제
         ├── auth.js                # 로그인 상태, 상단 로그인 영역 (공통)
         ├── room.js                # 문서 종류, 생성·존재 확인·코드 해석 (공통)
         └── recent.js              # 최근 문서 기록 (로그인: 계정, 손님: 탭별 sessionStorage)

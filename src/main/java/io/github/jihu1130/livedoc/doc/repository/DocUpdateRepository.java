@@ -23,4 +23,8 @@ public interface DocUpdateRepository extends JpaRepository<DocUpdate, Long> {
     @Modifying
     @Query("delete from DocUpdate u where u.roomId = :roomId and u.id <= :maxId")
     int deleteUpTo(@Param("roomId") String roomId, @Param("maxId") Long maxId);
+
+    @Modifying
+    @Query("delete from DocUpdate x where x.roomId = :roomId")
+    int deleteAllInRoom(@Param("roomId") String roomId);
 }

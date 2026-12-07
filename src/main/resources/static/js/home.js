@@ -2,7 +2,7 @@ import { docUrl, createDoc, docExists, parseRoomId, DOC_TYPES } from './room.js'
 import { recentDocs } from './recent.js';
 import { renderAuthBox } from './auth.js';
 
-renderAuthBox(document.getElementById('auth-box'));
+renderAuthBox(document.getElementById('auth-box'), { library: true });
 
 const params = new URLSearchParams(location.search);
 
