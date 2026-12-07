@@ -782,3 +782,40 @@ body.doc-body.read-only .ql-container.ql-snow { border-radius: 2px; }
 @media (max-width: 640px) {
   .notice-bar { flex-wrap: wrap; padding: 10px 12px; font-size: 13px; }
 }
+
+/* ---------- 내보내기 메뉴 ---------- */
+.export { position: relative; }
+.export-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 30;
+  display: flex; flex-direction: column;
+  min-width: 230px; padding: 6px;
+  border: 1px solid var(--border); border-radius: 12px;
+  background: var(--paper); box-shadow: 0 12px 32px rgba(16, 24, 40, .14);
+}
+.export-menu[hidden] { display: none; }
+.export-menu button {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  padding: 8px 10px; border: none; border-radius: 8px;
+  background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.export-menu button:hover, .export-menu button:focus-visible { background: var(--accent-soft); outline: none; }
+.export-menu b { font-size: 14px; font-weight: 600; }
+.export-menu small { color: var(--muted); font-size: 12px; }
+#export:disabled { opacity: .6; cursor: progress; }
+@media (max-width: 640px) {
+  .export-menu { position: fixed; left: 12px; right: 12px; top: 52px; }
+}
+
+/* ---------- 인쇄 (문서 → PDF로 저장) ---------- */
+@media print {
+  @page { size: A4; margin: 25mm; }
+  body, body.doc-body { background: #fff !important; }
+  .topbar, .notice-bar, .ql-toolbar, .table-tools, .add-page, .doc-title, .sheet-layer,
+  .pointer-layer, .toast, .ql-cursors, .share-dialog, .export-menu { display: none !important; }
+  .page, .doc-body .page { max-width: none; margin: 0; padding: 0; }
+  .ql-container.ql-snow, .doc-body .ql-container.ql-snow { border: none !important; box-shadow: none !important; background: none !important; }
+  .doc-body .ql-editor { min-height: 0 !important; padding: 0 !important; overflow: visible; }
+  .ql-editor .ql-page-break { height: 0 !important; min-height: 0; margin: 0 !important; break-after: page; }
+  .ql-editor .ql-page-break .label { display: none; }
+  .ql-editor p, .ql-editor li, .ql-editor img, .ql-editor tr { break-inside: avoid; }
+}

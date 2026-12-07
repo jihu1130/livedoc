@@ -9,6 +9,7 @@ import { setupPresence } from './common/presence.js';
 import { connect } from './common/sync.js';
 import { setupShare } from './common/share.js';
 import { registerPageBreak, setupPages } from './doc/pages.js';
+import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
 
 Quill.register('modules/cursors', QuillCursors);
 registerPageBreak(Quill);
@@ -215,6 +216,21 @@ new QuillBinding(ytext, quill, awareness);
 
 // ---------- 문서 제목 ----------
 const ytitle = bindTitle(doc, titleInput, '제목 없는 문서');
+
+// ---------- 내보내기 ----------
+const exportTitle = () => ytitle.toString().trim() || '제목 없는 문서';
+setupExportMenu([
+  { label: 'PDF', hint: '인쇄 창에서 "PDF로 저장"을 고르세요', run: async () => pages.print(exportTitle()) },
+  {
+    label: 'Word (.docx)',
+    hint: '글꼴·서식·표·이미지 포함',
+    run: async () => {
+      toast('Word 파일을 만드는 중입니다...');
+      const { buildDocx } = await import('./doc/docx.js');
+      downloadBlob(await buildDocx(quill.getContents(), exportTitle()), fileNameOf(exportTitle(), 'docx'));
+    },
+  },
+], toast);
 // 제목 입력 후 Enter → 본문으로
 titleInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.isComposing) {

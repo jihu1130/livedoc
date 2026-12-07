@@ -12,6 +12,8 @@ import { openDocument, createRole, bindTitle, trackRecent, toast } from './commo
 import { setupPresence } from './common/presence.js';
 import { connect } from './common/sync.js';
 import { setupShare } from './common/share.js';
+import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
+import { buildCsv, buildXlsx } from './sheet/export.js';
 import { colName, cellName, evaluateFormula, literalValue, formatValue, isError, CellError } from './sheet/formula.js';
 
 const ROWS = 100;
@@ -597,6 +599,25 @@ const updateToolbar = () => {
 
 // ---------- 제목, 최근 문서 ----------
 const ytitle = bindTitle(doc, titleInput, '제목 없는 스프레드시트');
+
+// ---------- 내보내기 ----------
+const exportTitle = () => ytitle.toString().trim() || '제목 없는 스프레드시트';
+const widthOf = (c) => cols.get(String(c)) ?? DEFAULT_WIDTH;
+setupExportMenu([
+  {
+    label: 'Excel (.xlsx)',
+    hint: '수식은 수식 그대로, 열 너비 포함',
+    run: async () => {
+      const blob = await buildXlsx(cells, computeAll(), widthOf, exportTitle());
+      downloadBlob(blob, fileNameOf(exportTitle(), 'xlsx'));
+    },
+  },
+  {
+    label: 'CSV (.csv)',
+    hint: '계산된 값만, 쉼표로 구분',
+    run: async () => downloadBlob(buildCsv(cells, computeAll()), fileNameOf(exportTitle(), 'csv')),
+  },
+], toast);
 titleInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.isComposing) {
     e.preventDefault();

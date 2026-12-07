@@ -53,8 +53,9 @@ export const setupPages = (quill, { canEdit }) => {
   const clearMutations = () => quill.scroll.observer?.takeRecords();
 
   let pageCount = 1;
+  let printing = false;
   const layout = () => {
-    const paged = window.innerWidth > MIN_WIDTH;
+    const paged = !printing && window.innerWidth > MIN_WIDTH;
     document.body.classList.toggle('paged', paged);
     const blocks = [...root.children];
     for (const el of blocks) {
@@ -115,6 +116,16 @@ export const setupPages = (quill, { canEdit }) => {
       layout();
     }, 16);
   };
+  // 인쇄(PDF 저장)할 때는 화면용 쪽 배치를 풀고, 쪽 나누기는 브라우저 인쇄(@page A4)에 맡긴다
+  window.addEventListener('beforeprint', () => {
+    printing = true;
+    layout();
+  });
+  window.addEventListener('afterprint', () => {
+    printing = false;
+    schedule();
+  });
+
   quill.on('text-change', schedule);
   window.addEventListener('resize', schedule);
   root.addEventListener('load', schedule, true); // 이미지가 늦게 불러와져 높이가 바뀔 때
@@ -147,5 +158,20 @@ export const setupPages = (quill, { canEdit }) => {
     window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
   };
 
-  return { insertPageBreak, addPageAtEnd, layout: schedule };
+  /** 인쇄 창 열기 (PDF로 저장). 제목을 파일 이름으로 쓰도록 잠시 탭 제목을 바꾼다 */
+  const print = (title) => {
+    const old = document.title;
+    if (title) document.title = title;
+    printing = true;
+    layout();
+    try {
+      window.print();
+    } finally {
+      document.title = old;
+      printing = false;
+      schedule();
+    }
+  };
+
+  return { insertPageBreak, addPageAtEnd, layout: schedule, print };
 };
