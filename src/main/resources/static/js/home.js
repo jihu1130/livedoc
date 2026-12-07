@@ -83,6 +83,7 @@ const pager = document.getElementById('pager');
 const prevBtn = document.getElementById('prev');
 const nextBtn = document.getElementById('next');
 const pageInfo = document.getElementById('page-info');
+const emptyMsg = document.getElementById('recent-empty');
 let page = 0;
 
 const recentItem = ({ roomId, title, type, visitedAt }) => {
@@ -117,7 +118,8 @@ const renderRecent = async () => {
       page = result.totalPages - 1;
       return renderRecent();
     }
-    card.hidden = result.items.length === 0;
+    card.hidden = false;
+    emptyMsg.hidden = result.items.length > 0;
     heading.textContent = result.source === 'account' ? '내 최근 문서' : '최근 문서';
     list.replaceChildren(...result.items.map(recentItem));
     pager.hidden = result.totalPages <= 1;

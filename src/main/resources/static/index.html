@@ -16,6 +16,8 @@
     </div>
     <p class="tagline">링크 하나로 여러 사람이 같은 문서를 동시에 편집하세요.</p>
 
+    <div class="home-grid">
+    <div class="home-main">
     <section class="card">
       <h2>새 문서</h2>
       <p class="hint">종류와 제목을 정하고 바로 편집을 시작합니다. 제목은 나중에 바꿀 수 있습니다.</p>
@@ -48,8 +50,12 @@
       <p class="error" id="join-error" role="alert"></p>
     </section>
 
+    </div>
+
+    <div class="home-side">
     <section class="card recent" id="recent-card" hidden>
       <h2>최근 문서</h2>
+      <p class="recent-empty" id="recent-empty" hidden>아직 연 문서가 없습니다. 새 문서를 만들거나 코드로 들어가 보세요.</p>
       <ul id="recent-list"></ul>
       <nav class="pager" id="pager" aria-label="최근 문서 페이지">
         <button class="btn" id="prev" type="button" aria-label="이전 페이지">‹</button>
@@ -57,6 +63,8 @@
         <button class="btn" id="next" type="button" aria-label="다음 페이지">›</button>
       </nav>
     </section>
+    </div>
+    </div>
   </main>
 
   <script type="module" src="/js/home.js"></script>

@@ -1,3 +1,5 @@
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css");
+
 :root {
   --bg: #f4f5f7;
   --paper: #ffffff;
@@ -8,6 +10,10 @@
   --ok: #16a34a;
   --warn: #f59e0b;
   --err: #dc2626;
+  --accent-soft: #eef2ff;
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, .05);
+  --shadow-md: 0 1px 3px rgba(16, 24, 40, .06), 0 8px 24px rgba(16, 24, 40, .06);
+  --ring: 0 0 0 3px rgba(79, 70, 229, .25);
 }
 
 * { box-sizing: border-box; }
@@ -16,7 +22,9 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.01em;
 }
 
 /* 상단 바 */
@@ -631,3 +639,76 @@ body.doc-body.read-only .ql-container.ql-snow { border-radius: 2px; }
 /* 로그인 상태 유지 */
 .auth-form label.remember { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; cursor: pointer; }
 .auth-form label.remember input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+
+/* ================= 디자인 개선 ================= */
+/* 상단 바: 살짝 비치는 흰 배경 */
+.topbar { background: rgba(255, 255, 255, .85); backdrop-filter: saturate(180%) blur(10px); }
+.title { letter-spacing: -0.02em; }
+
+/* 버튼·입력: 부드러운 전환과 키보드 포커스 표시 */
+.btn { font-weight: 500; transition: background .15s, border-color .15s, box-shadow .15s, transform .05s; }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn.primary { box-shadow: 0 1px 2px rgba(79, 70, 229, .3); }
+.btn:focus-visible, .tab:focus-visible, .me:focus-visible, .icon-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+.join input, .auth-form input, .share-dialog select, .share-dialog input { transition: border-color .15s, box-shadow .15s; }
+.join input:focus, .auth-form input:focus, .share-dialog select:focus, .share-dialog input:focus {
+  outline: none; border-color: var(--accent); box-shadow: var(--ring);
+}
+.card { box-shadow: var(--shadow-sm); }
+
+/* ---------- 첫 화면: 넓은 화면에서는 두 칸 ---------- */
+.hero { max-width: 980px; padding-top: 64px; }
+.hero-brand h1 { letter-spacing: -0.03em; }
+.tagline { font-size: 16px; }
+.home-grid { display: grid; gap: 16px; }
+.home-main { display: flex; flex-direction: column; }
+.home-main .card + .card { margin-top: 0; }
+.home-side .card { margin-top: 0; }
+.recent-empty { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+@media (min-width: 900px) {
+  .home-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 24px; }
+  .home-side { position: sticky; top: 24px; }
+}
+@media (max-width: 899px) {
+  .hero { max-width: 480px; }
+}
+.type-card { padding: 12px 14px; transition: background .15s, border-color .15s; }
+.type-icon { box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .12); }
+.recent li + li { margin-top: 2px; }
+.recent li a { transition: background .12s; }
+
+/* ---------- 문서(워드): 툴바를 용지보다 넓게 한 줄로 ---------- */
+.doc-body .ql-toolbar.ql-snow {
+  position: sticky; top: 51px;
+  --tb-w: min(1080px, calc(100vw - 32px));
+  width: var(--tb-w);
+  margin-left: calc((100% - var(--tb-w)) / 2);
+  margin-bottom: 20px;
+  border-color: transparent;
+  box-shadow: var(--shadow-md);
+}
+.doc-body .page { margin-top: 20px; }
+.doc-body .doc-title { padding-left: 0; padding-right: 0; }
+.ql-snow.ql-toolbar button, .ql-snow .ql-toolbar button { border-radius: 6px; }
+.ql-snow.ql-toolbar button:hover, .ql-snow.ql-toolbar button.ql-active { background: var(--accent-soft); }
+.ql-snow.ql-toolbar button:hover .ql-stroke, .ql-snow.ql-toolbar button.ql-active .ql-stroke { stroke: var(--accent); }
+.ql-snow.ql-toolbar button:hover .ql-fill, .ql-snow.ql-toolbar button.ql-active .ql-fill { fill: var(--accent); }
+.ql-snow.ql-toolbar .ql-picker-label:hover, .ql-snow.ql-toolbar .ql-picker-label.ql-active { color: var(--accent); }
+.ql-snow.ql-toolbar .ql-picker-label:hover .ql-stroke { stroke: var(--accent); }
+
+/* ---------- 스프레드시트 ---------- */
+.sheet-toolbar, .formula-bar, .grid-wrap { border-color: #e3e6eb; }
+.grid-wrap { box-shadow: var(--shadow-sm); }
+.sheet-toolbar button { transition: background .12s; }
+
+/* 로그인 화면 */
+.auth-form .btn { padding-top: 11px; padding-bottom: 11px; }
+.recent-empty[hidden] { display: none; }
+
+/* 좁은 화면: 상단 바가 줄바꿈되지 않도록 */
+.topbar .btn, .status { white-space: nowrap; }
+@media (max-width: 640px) {
+  .topbar { gap: 8px; padding: 8px 12px; }
+  .topbar .title, .status .label, .status span:not(.dot) { display: none; }
+  .topbar .btn { padding: 6px 9px; font-size: 12px; }
+}
