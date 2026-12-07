@@ -591,6 +591,8 @@ body:not(.paged) .sheet-layer { display: none; }
 .ql-editor .ql-page-break .label::after { content: ""; flex: 1; border-top: 1px dashed #cbd5e1; }
 body:not(.paged) .ql-editor .ql-page-break { margin: 12px 0; height: auto !important; }
 body:not(.paged) .ql-editor .ql-page-break .label { left: 0; right: 0; }
+/* 쪽 나눔 표시(점선·글자)는 보이지 않게. 쪽은 용지가 나뉘는 것으로 알 수 있다 */
+.ql-editor .ql-page-break .label { display: none; }
 
 /* 새 쪽 만들기 */
 .add-page {
