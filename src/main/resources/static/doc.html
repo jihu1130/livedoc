@@ -30,6 +30,8 @@
     <div class="users" id="users" aria-label="접속자"></div>
     <button class="me" id="me" type="button" title="내 이름 바꾸기"><span class="avatar"></span><span class="name"></span></button>
     <div class="status" id="status"><span class="dot"></span><span class="label">연결 중...</span></div>
+    <span class="role-badge" id="role-badge" hidden>보기 전용</span>
+    <button class="btn" id="share" type="button" hidden>공유</button>
     <button class="btn" id="copy-link" type="button">링크 복사</button>
     <button class="btn primary" id="new-doc" type="button">+ 새 문서</button>
     <div class="auth-box" id="auth-box"></div>
@@ -39,6 +41,37 @@
     <input class="doc-title" id="doc-title" type="text" maxlength="100" placeholder="제목 없는 문서" aria-label="문서 제목">
     <div id="editor"></div>
   </main>
+
+  <dialog class="share-dialog" id="share-dialog">
+    <form method="dialog" class="share-head">
+      <h2>공유 설정</h2>
+      <button class="icon-btn" type="submit" aria-label="닫기">×</button>
+    </form>
+
+    <section>
+      <h3>링크가 있는 사람</h3>
+      <p class="hint">문서 코드나 링크를 아는 사람이 할 수 있는 일입니다.</p>
+      <select id="link-access">
+        <option value="EDIT">누구나 편집</option>
+        <option value="VIEW">누구나 보기만 (편집은 등록된 회원만)</option>
+        <option value="NONE">등록된 회원만 열기</option>
+      </select>
+    </section>
+
+    <section>
+      <h3>회원 등록</h3>
+      <form class="member-form" id="member-form">
+        <input id="member-username" type="text" placeholder="회원 아이디" autocomplete="off" required>
+        <select id="member-role">
+          <option value="EDITOR">편집</option>
+          <option value="VIEWER">보기</option>
+        </select>
+        <button class="btn primary" type="submit">추가</button>
+      </form>
+      <p class="error" id="share-error"></p>
+      <ul class="members" id="members"></ul>
+    </section>
+  </dialog>
 
   <div class="toast" id="toast" role="status"></div>
 

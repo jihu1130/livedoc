@@ -8,21 +8,41 @@ import {
   applyAwarenessUpdate,
   removeAwarenessStates,
 } from 'y-protocols/awareness';
-import { docExists, parseRoomId } from './room.js';
+import { docAccess, parseRoomId } from './room.js';
 import { recentDocs } from './recent.js';
-import { getMe, renderAuthBox } from './auth.js';
+import { getMe, renderAuthBox, loginUrl } from './auth.js';
 
 Quill.register('modules/cursors', QuillCursors);
 
-/** 없는 문서: 편집 화면 대신 안내를 보여주고 멈춘다 */
-const showNotFound = () => {
-  document.querySelector('main.page').outerHTML = `
-    <main class="not-found">
-      <h2>문서를 찾을 수 없습니다</h2>
-      <p>주소나 문서 코드를 다시 확인하세요. 새 문서는 처음 화면에서 만들 수 있습니다.</p>
-      <a class="btn primary large" href="/">처음 화면으로</a>
-    </main>`;
-  for (const id of ['users', 'me', 'status', 'copy-link', 'room-id']) document.getElementById(id)?.remove();
+/** 편집 화면 대신 안내를 보여준다 (없는 문서, 권한 없음) */
+const showBlocked = (heading, message, action) => {
+  const main = document.createElement('main');
+  main.className = 'not-found';
+  const h = document.createElement('h2');
+  h.textContent = heading;
+  const p = document.createElement('p');
+  p.textContent = message;
+  const a = document.createElement('a');
+  a.className = 'btn primary large';
+  [a.href, a.textContent] = action;
+  main.append(h, p, a);
+  document.querySelector('main.page, main.not-found').replaceWith(main);
+  document.querySelector('.pointer-layer')?.remove();
+  document.getElementById('share-dialog')?.close();
+  for (const id of ['users', 'me', 'status', 'copy-link', 'room-id', 'share', 'role-badge']) {
+    document.getElementById(id)?.remove();
+  }
+};
+const showNotFound = () => showBlocked('문서를 찾을 수 없습니다',
+  '주소나 문서 코드를 다시 확인하세요. 새 문서는 처음 화면에서 만들 수 있습니다.', ['/', '처음 화면으로']);
+const showNoAccess = async () => {
+  if (await getMe()) {
+    showBlocked('이 문서를 열 권한이 없습니다',
+      '문서 소유자에게 회원 아이디를 알려주고 등록을 요청하세요.', ['/', '처음 화면으로']);
+  } else {
+    showBlocked('이 문서를 열 권한이 없습니다',
+      '등록된 회원만 열 수 있는 문서입니다. 로그인해 보세요.', [loginUrl(), '로그인']);
+  }
 };
 
 // ---------- 문서(방) 코드 ----------
@@ -33,10 +53,18 @@ if (!roomId) {
   throw new Error('invalid document code');
 }
 renderAuthBox(document.getElementById('auth-box'));
-if (!(await docExists(roomId).catch(() => true))) { // 확인 실패(서버 끊김 등)면 일단 연결을 시도
+// 내 권한. 확인 실패(서버 끊김 등)면 일단 보기 전용으로 연결을 시도하고, 서버가 알려주는 권한을 따른다
+const access = await docAccess(roomId).catch(() => ({ exists: true, role: 'VIEWER' }));
+if (!access.exists) {
   showNotFound();
   throw new Error('document not found');
 }
+if (!access.role) {
+  await showNoAccess();
+  throw new Error('forbidden');
+}
+let role = access.role;
+const canEdit = () => role === 'OWNER' || role === 'EDITOR';
 const roomIdEl = document.getElementById('room-id');
 roomIdEl.textContent = roomId;
 
@@ -97,6 +125,18 @@ const quill = new Quill('#editor', {
     history: { userOnly: true }, // 실행 취소는 내 입력만
   },
 });
+
+// ---------- 권한 (보기 전용이면 본문·제목을 고칠 수 없음) ----------
+const roleBadge = document.getElementById('role-badge');
+const shareBtn = document.getElementById('share');
+const applyRole = () => {
+  quill.enable(canEdit());
+  document.getElementById('doc-title').readOnly = !canEdit();
+  document.body.classList.toggle('read-only', !canEdit());
+  roleBadge.hidden = canEdit();
+  shareBtn.hidden = role !== 'OWNER';
+};
+applyRole();
 
 // ---------- Yjs 문서 + 접속자 상태(Awareness) ----------
 const doc = new Y.Doc();
@@ -410,6 +450,10 @@ ws.onclose = (e) => {
     showNotFound();
     return;
   }
+  if (e.code === 4403) { // 서버: 권한 없음 (소유자가 공유 설정을 바꾼 경우 포함)
+    showNoAccess();
+    return;
+  }
   setStatus('offline', '연결 끊김');
   // 끊기면 다른 사람 커서·목록은 더 이상 갱신되지 않으므로 지움
   const others = [...awareness.getStates().keys()].filter((id) => id !== doc.clientID);
@@ -421,7 +465,7 @@ ws.onmessage = (e) => {
     if (e.data === 'synced') {
       // 저장된 내용을 다 받음: 입력창에 제목 표시, 첫 화면에서 정한 제목이 있으면 설정
       titleInput.value = ytitle.toString();
-      if (initialTitle && ytitle.length === 0) {
+      if (initialTitle && ytitle.length === 0 && canEdit()) {
         ytitle.insert(0, initialTitle);
         titleInput.value = initialTitle;
       }
@@ -431,6 +475,12 @@ ws.onmessage = (e) => {
     } else if (e.data === 'awareness-query') {
       // 새 접속자가 들어옴: 내 상태를 다시 알림
       sendMyAwareness();
+    } else if (e.data.startsWith('role:')) {
+      // 내 권한 (접속 직후, 또는 소유자가 공유 설정을 바꿈)
+      const next = e.data.slice('role:'.length);
+      if (next !== role && role) toast(next === 'VIEWER' ? '이제 이 문서를 보기만 할 수 있습니다.' : '이제 이 문서를 편집할 수 있습니다.');
+      role = next;
+      applyRole();
     } else if (e.data.startsWith('leave:')) {
       // 누군가 나감: 커서·목록에서 제거
       const id = Number(e.data.slice('leave:'.length));
@@ -446,7 +496,7 @@ ws.onmessage = (e) => {
 
 // 내 문서 변경을 서버로 전송 (서버에서 받은 것은 다시 보내지 않음)
 doc.on('update', (update, origin) => {
-  if (origin !== 'remote') send(TYPE_UPDATE, update);
+  if (origin !== 'remote' && canEdit()) send(TYPE_UPDATE, update);
 });
 
 // 내 상태(커서 이동·이름 변경, 주기적 갱신)를 서버로 전송
@@ -457,3 +507,93 @@ awareness.on('update', ({ added, updated, removed }, origin) => {
 
 // 창을 닫을 때 내 커서를 다른 사람 화면에서 바로 지움
 window.addEventListener('pagehide', () => removeAwarenessStates(awareness, [doc.clientID], 'local'));
+
+// ---------- 공유 설정 (소유자만) ----------
+const shareDialog = document.getElementById('share-dialog');
+const linkAccessEl = document.getElementById('link-access');
+const memberForm = document.getElementById('member-form');
+const membersEl = document.getElementById('members');
+const shareError = document.getElementById('share-error');
+const ROLE_LABEL = { EDITOR: '편집', VIEWER: '보기' };
+
+/** 공유 API 호출. 실패하면 서버가 준 메시지로 예외 */
+const sharingApi = async (path, method = 'GET', body) => {
+  const res = await fetch(`/api/docs/${roomId}/sharing${path}`, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? '저장하지 못했습니다.');
+  return res.status === 204 ? null : res.json();
+};
+
+const renderMembers = (members) => {
+  membersEl.replaceChildren(...members.map((m) => {
+    const li = document.createElement('li');
+    const who = document.createElement('span');
+    who.className = 'member-name';
+    who.textContent = m.nickname;
+    const id = document.createElement('small');
+    id.textContent = m.username;
+    who.append(id);
+
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', `${m.nickname}의 권한`);
+    for (const [value, label] of Object.entries(ROLE_LABEL)) select.add(new Option(label, value, false, value === m.role));
+    select.addEventListener('change', () => run(() => sharingApi('/members', 'PUT', { username: m.username, role: select.value })));
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'icon-btn';
+    remove.textContent = '×';
+    remove.title = '등록 해제';
+    remove.addEventListener('click', () => run(() => sharingApi(`/members/${encodeURIComponent(m.username)}`, 'DELETE')));
+    li.append(who, select, remove);
+    return li;
+  }));
+  if (!members.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = '등록된 회원이 없습니다.';
+    membersEl.append(li);
+  }
+};
+
+const loadSharing = async () => {
+  const sharing = await sharingApi('');
+  linkAccessEl.value = sharing.linkAccess;
+  renderMembers(sharing.members);
+};
+
+/** 변경 → 목록 새로고침. 실패하면 메시지 표시 후 서버 상태로 되돌림 */
+const run = async (action) => {
+  shareError.textContent = '';
+  try {
+    await action();
+    toast('공유 설정을 저장했습니다.');
+  } catch (err) {
+    shareError.textContent = err.message;
+  }
+  await loadSharing().catch(() => {});
+};
+
+shareBtn.addEventListener('click', async () => {
+  shareError.textContent = '';
+  try {
+    await loadSharing();
+    shareDialog.showModal();
+  } catch (err) {
+    toast(err.message);
+  }
+});
+linkAccessEl.addEventListener('change', () => run(() => sharingApi('/link', 'PUT', { linkAccess: linkAccessEl.value })));
+memberForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = document.getElementById('member-username');
+  const username = input.value.trim();
+  if (!username) return;
+  run(async () => {
+    await sharingApi('/members', 'PUT', { username, role: document.getElementById('member-role').value });
+    input.value = '';
+  });
+});

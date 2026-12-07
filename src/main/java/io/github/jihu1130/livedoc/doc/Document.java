@@ -16,8 +16,13 @@ public class Document {
     @Column(name = "room_id", length = 64)
     private String roomId;
 
-    /** 만든 회원 id (로그인하지 않고 만들었으면 null) */
+    /** 만든 회원 id (로그인하지 않고 만들었으면 null → 권한을 바꿀 수 없고 누구나 편집) */
     private Long ownerId;
+
+    /** 링크만 아는 사람의 권한. 기존 문서는 EDIT로 채워진다 */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10, columnDefinition = "varchar(10) default 'EDIT' not null")
+    private LinkAccess linkAccess = LinkAccess.EDIT;
 
     @Column(nullable = false)
     private LocalDateTime createdAt;
@@ -37,5 +42,13 @@ public class Document {
 
     public Long getOwnerId() {
         return ownerId;
+    }
+
+    public LinkAccess getLinkAccess() {
+        return linkAccess;
+    }
+
+    public void setLinkAccess(LinkAccess linkAccess) {
+        this.linkAccess = linkAccess;
     }
 }

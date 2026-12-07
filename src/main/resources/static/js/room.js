@@ -19,9 +19,16 @@ export const docExists = async (roomId) => {
   return (await res.json()).exists;
 };
 
+/** 이 문서에 대한 내 권한: { exists, role: 'OWNER'|'EDITOR'|'VIEWER'|null, loggedIn } */
+export const docAccess = async (roomId) => {
+  const res = await fetch(`/api/docs/${roomId}/access`);
+  if (!res.ok) throw new Error('확인하지 못했습니다.');
+  return res.json();
+};
+
 /**
  * 입력값에서 문서 코드 추출. 코드만 넣어도, 공유받은 링크 전체를 붙여넣어도 된다.
- * 예) "a1b2c3d4e5", "http://localhost:8081/doc/a1b2c3d4e5", "...?room=a1b2c3d4e5"
+ * 예) "a1b2c3d4e5", "http://localhost:8888/doc/a1b2c3d4e5", "...?room=a1b2c3d4e5"
  */
 export const parseRoomId = (input) => {
   const text = input.trim();

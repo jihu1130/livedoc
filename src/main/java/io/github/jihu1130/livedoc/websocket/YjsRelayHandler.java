@@ -1,5 +1,7 @@
 package io.github.jihu1130.livedoc.websocket;
 
+import io.github.jihu1130.livedoc.doc.DocAccessService;
+import io.github.jihu1130.livedoc.doc.DocRole;
 import io.github.jihu1130.livedoc.doc.DocService;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.BinaryMessage;
@@ -12,7 +14,9 @@ import org.springframework.web.socket.handler.BinaryWebSocketHandler;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
@@ -29,6 +33,9 @@ import java.util.regex.Pattern;
  * - "awareness-query" : 새 접속자가 들어왔으니 내 상태를 다시 보내달라는 요청
  * - "synced"          : 저장된 내용을 모두 보냈다는 알림
  * - "leave:{clientId}": 해당 접속자가 나갔으니 커서·목록에서 지우라는 알림
+ * - "role:{권한}"      : 내 권한 (접속 직후, 그리고 소유자가 공유 설정을 바꿨을 때)
+ * <p>
+ * 보기 전용(VIEWER) 접속자가 보낸 문서 변경·스냅샷은 무시한다. 접속자 상태(커서·이름)는 중계한다.
  * <p>
  * 방의 기록이 SNAPSHOT_THRESHOLD 건 이상 쌓이면 방금 변경을 보낸 접속자에게 스냅샷을 요청한다.
  * (서버는 Yjs 데이터를 해석하지 못하므로 병합은 브라우저가 담당)
@@ -43,14 +50,21 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
     private static final Pattern ROOM_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     private static final String ROOM_ATTR = "room";
     private static final String CLIENT_ID_ATTR = "yjsClientId";
+    private static final String ROLE_ATTR = "docRole";
+    /** HttpSessionHandshakeInterceptor가 로그인 세션에서 복사해 둔 회원 id */
+    private static final String USER_ID_ATTR = "userId";
     /** 없는 문서로 접속했을 때의 종료 코드 (4000번대는 애플리케이션 정의용) */
     private static final CloseStatus DOC_NOT_FOUND = new CloseStatus(4404, "document not found");
+    /** 이 문서를 열 권한이 없을 때의 종료 코드 */
+    private static final CloseStatus FORBIDDEN = new CloseStatus(4403, "forbidden");
 
     private final DocService docService;
+    private final DocAccessService accessService;
     private final Map<String, Room> rooms = new ConcurrentHashMap<>();
 
-    public YjsRelayHandler(DocService docService) {
+    public YjsRelayHandler(DocService docService, DocAccessService accessService) {
         this.docService = docService;
+        this.accessService = accessService;
     }
 
     @Override
@@ -65,6 +79,13 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
             session.close(DOC_NOT_FOUND);
             return;
         }
+        Optional<DocRole> role = accessService.roleOf(roomId, userIdOf(session));
+        if (role.isEmpty()) {
+            session.close(FORBIDDEN);
+            return;
+        }
+        session.getAttributes().put(ROLE_ATTR, role.get());
+        session.sendMessage(new TextMessage("role:" + role.get()));
         Room room = rooms.computeIfAbsent(roomId, Room::new);
         session.getAttributes().put(ROOM_ATTR, room);
 
@@ -91,8 +112,8 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
 
         synchronized (room) {
             switch (type) {
-                case TYPE_UPDATE -> handleUpdate(room, sender, data);
-                case TYPE_SNAPSHOT -> handleSnapshot(room, sender, data);
+                case TYPE_UPDATE -> { if (canEdit(sender)) handleUpdate(room, sender, data); }
+                case TYPE_SNAPSHOT -> { if (canEdit(sender)) handleSnapshot(room, sender, data); }
                 case TYPE_AWARENESS -> handleAwareness(room, sender, data);
                 default -> { /* 알 수 없는 종류는 무시 */ }
             }
@@ -137,6 +158,42 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
             Object clientId = session.getAttributes().get(CLIENT_ID_ATTR);
             if (clientId != null) broadcast(room, null, new TextMessage("leave:" + clientId));
         }
+    }
+
+    /**
+     * 공유 설정이 바뀐 뒤 접속 중인 사람들의 권한을 다시 계산한다.
+     * 권한이 바뀌면 "role:{권한}"을 보내고, 더 이상 열 수 없으면 연결을 끊는다.
+     */
+    public void refreshPermissions(String roomId) {
+        Room room = rooms.get(roomId);
+        if (room == null) return;
+        List<WebSocketSession> sessions;
+        synchronized (room) {
+            sessions = List.copyOf(room.sessions);
+        }
+        for (WebSocketSession s : sessions) {
+            Optional<DocRole> role = accessService.roleOf(roomId, userIdOf(s));
+            try {
+                synchronized (room) {
+                    if (role.isEmpty()) {
+                        s.close(FORBIDDEN);
+                    } else if (s.getAttributes().put(ROLE_ATTR, role.get()) != role.get() && s.isOpen()) {
+                        s.sendMessage(new TextMessage("role:" + role.get()));
+                    }
+                }
+            } catch (IOException ignored) {
+                // 이미 끊긴 연결은 afterConnectionClosed에서 정리됨
+            }
+        }
+    }
+
+    private static boolean canEdit(WebSocketSession session) {
+        DocRole role = (DocRole) session.getAttributes().get(ROLE_ATTR);
+        return role != null && role.canEdit();
+    }
+
+    private static Long userIdOf(WebSocketSession session) {
+        return session.getAttributes().get(USER_ID_ATTR) instanceof Long id ? id : null;
     }
 
     /** 같은 방에서 except를 뺀 모든 접속자에게 전송 */

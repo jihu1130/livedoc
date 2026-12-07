@@ -1,26 +1,37 @@
 package io.github.jihu1130.livedoc.web;
 
+import io.github.jihu1130.livedoc.doc.DocAccessService;
+import io.github.jihu1130.livedoc.doc.DocAccessService.AccessException;
+import io.github.jihu1130.livedoc.doc.DocAccessService.Member;
+import io.github.jihu1130.livedoc.doc.DocAccessService.Sharing;
+import io.github.jihu1130.livedoc.doc.DocRole;
 import io.github.jihu1130.livedoc.doc.DocService;
+import io.github.jihu1130.livedoc.doc.LinkAccess;
+import io.github.jihu1130.livedoc.websocket.YjsRelayHandler;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
+import java.util.HashMap;
 import java.util.Map;
 
 @RestController
 public class DocApiController {
 
-    private final DocService docService;
+    private static final String ROOM = "{roomId:[A-Za-z0-9_-]{1,64}}";
 
-    public DocApiController(DocService docService) {
+    private final DocService docService;
+    private final DocAccessService accessService;
+    private final YjsRelayHandler relay;
+
+    public DocApiController(DocService docService, DocAccessService accessService, YjsRelayHandler relay) {
         this.docService = docService;
+        this.accessService = accessService;
+        this.relay = relay;
     }
 
-    /** 새 문서 만들기. 로그인했으면 만든 사람으로 기록 */
+    /** 새 문서 만들기. 로그인했으면 만든 사람(소유자)으로 기록 */
     @PostMapping("/api/docs")
     public ResponseEntity<Map<String, String>> create(HttpServletRequest http) {
         Long ownerId = AuthController.currentUserId(http);
@@ -28,9 +39,61 @@ public class DocApiController {
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("roomId", roomId));
     }
 
-    /** 있는 문서인지 확인 (코드로 들어가기, 문서 화면 진입 시) */
-    @GetMapping("/api/docs/{roomId:[A-Za-z0-9_-]{1,64}}/exists")
+    /** 있는 문서인지 확인 (코드로 들어가기) */
+    @GetMapping("/api/docs/" + ROOM + "/exists")
     public Map<String, Boolean> exists(@PathVariable String roomId) {
         return Map.of("exists", docService.exists(roomId));
+    }
+
+    /**
+     * 문서 화면 진입 시 내 권한 확인.
+     * role: OWNER / EDITOR / VIEWER, 열 수 없으면 null. 없는 문서면 exists=false
+     */
+    @GetMapping("/api/docs/" + ROOM + "/access")
+    public Map<String, Object> access(@PathVariable String roomId, HttpServletRequest http) {
+        Long userId = AuthController.currentUserId(http);
+        Map<String, Object> body = new HashMap<>();
+        body.put("exists", docService.exists(roomId));
+        body.put("role", accessService.roleOf(roomId, userId).map(Enum::name).orElse(null));
+        body.put("loggedIn", userId != null);
+        return body;
+    }
+
+    // ---------- 공유 설정 (소유자만) ----------
+
+    @GetMapping("/api/docs/" + ROOM + "/sharing")
+    public Sharing sharing(@PathVariable String roomId, HttpServletRequest http) {
+        return accessService.sharing(roomId, AuthController.currentUserId(http));
+    }
+
+    record LinkRequest(LinkAccess linkAccess) {}
+
+    @PutMapping("/api/docs/" + ROOM + "/sharing/link")
+    public ResponseEntity<Void> setLink(@PathVariable String roomId, @RequestBody LinkRequest req, HttpServletRequest http) {
+        accessService.setLinkAccess(roomId, AuthController.currentUserId(http), req.linkAccess());
+        relay.refreshPermissions(roomId);
+        return ResponseEntity.noContent().build();
+    }
+
+    record MemberRequest(String username, DocRole role) {}
+
+    @PutMapping("/api/docs/" + ROOM + "/sharing/members")
+    public Member putMember(@PathVariable String roomId, @RequestBody MemberRequest req, HttpServletRequest http) {
+        Member member = accessService.putMember(roomId, AuthController.currentUserId(http), req.username(), req.role());
+        relay.refreshPermissions(roomId);
+        return member;
+    }
+
+    @DeleteMapping("/api/docs/" + ROOM + "/sharing/members/{username}")
+    public ResponseEntity<Void> removeMember(@PathVariable String roomId, @PathVariable String username,
+                                             HttpServletRequest http) {
+        accessService.removeMember(roomId, AuthController.currentUserId(http), username);
+        relay.refreshPermissions(roomId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @ExceptionHandler(AccessException.class)
+    public ResponseEntity<Map<String, String>> handleAccessError(AccessException e) {
+        return ResponseEntity.status(e.getStatus()).body(Map.of("error", e.getMessage()));
     }
 }

@@ -20,6 +20,13 @@
   - **최근 문서**: 열었던 문서를 제목과 함께 **5개씩 페이지로** 보여줍니다.
     - **로그인했으면 계정에 저장**됩니다("내 최근 문서"). 다른 브라우저·PC에서 로그인해도 같은 목록이 보입니다.
     - 로그인하지 않았으면 이 탭에만 저장되고, 탭마다 따로이며 탭을 닫으면 사라집니다.
+- **문서 권한** (로그인해서 만든 문서만)
+  - 만든 회원이 **소유자**입니다. 소유자는 상단 `공유` 버튼으로 권한을 정합니다.
+  - **링크가 있는 사람**: `누구나 편집`(기본값) / `누구나 보기만` / `등록된 회원만 열기`
+  - **회원 등록**: 회원 아이디로 `편집` 또는 `보기` 권한을 줍니다. 링크 권한과 등록 권한 중 더 강한 쪽이 적용됩니다.
+  - 보기 권한이면 툴바가 사라지고 본문·제목을 고칠 수 없으며, 상단에 `보기 전용`이 표시됩니다. 커서·마우스는 계속 공유됩니다.
+  - 권한을 바꾸면 접속 중인 사람에게 **바로 적용**됩니다(보기 ↔ 편집 전환, 권한이 없어지면 화면에서 내보냄).
+  - 로그인하지 않고 만든 문서와 예전 문서는 소유자가 없어 누구나 편집합니다.
 - **문서 제목**: 편집 화면 위쪽에서 바꿀 수 있고, 본문처럼 실시간으로 동기화·저장됩니다(`Y.Text` "title").
 - **문서(방) 분리**: `/doc/{문서 코드}` 주소로 문서를 구분합니다.
   - 문서는 **"새 문서 만들기"로만** 생깁니다. 만들지 않은 코드로 들어가면 "문서를 찾을 수 없습니다"가 표시됩니다.
@@ -40,7 +47,7 @@
 ./gradlew bootRun        # Windows: .\gradlew.bat bootRun
 ```
 
-http://localhost:8081 에서 새 문서를 만들거나 문서 코드로 들어갑니다. 문서 주소나 코드를 공유하면 함께 편집할 수 있습니다.
+http://localhost:8888 에서 새 문서를 만들거나 문서 코드로 들어갑니다. 문서 주소나 코드를 공유하면 함께 편집할 수 있습니다.
 
 ## 동작 방식
 
@@ -84,8 +91,23 @@ http://localhost:8081 에서 새 문서를 만들거나 문서 코드로 들어�
 | 서버 → 브라우저 | 텍스트 `snapshot` | 스냅샷 요청 |
 | 서버 → 브라우저 | 텍스트 `awareness-query` | 내 상태 다시 보내기 요청 |
 | 서버 → 브라우저 | 텍스트 `leave:{clientId}` | 접속자 퇴장 알림 |
+| 서버 → 브라우저 | 텍스트 `role:{권한}` | 내 권한 (`OWNER`/`EDITOR`/`VIEWER`), 접속 직후와 권한이 바뀔 때 |
 
-없는 문서로 접속하면 서버가 종료 코드 `4404`로 연결을 끊습니다.
+없는 문서로 접속하면 서버가 종료 코드 `4404`로, 열 권한이 없으면 `4403`으로 연결을 끊습니다.
+
+### 권한 확인
+
+WebSocket 연결 시 로그인 세션의 회원 id를 함께 넘겨받아(`HttpSessionHandshakeInterceptor`) 서버가 권한을 계산합니다.
+보기 권한인 접속자가 보낸 문서 변경·스냅샷은 서버가 **저장도 중계도 하지 않습니다**(화면만 막는 것이 아님).
+세션 쿠키로 권한을 판단하므로 WebSocket은 같은 출처(origin)에서만 접속할 수 있습니다.
+
+| API | 설명 |
+|---|---|
+| `GET /api/docs/{코드}/access` | 내 권한 `{exists, role, loggedIn}` |
+| `GET /api/docs/{코드}/sharing` | 공유 설정 (소유자만) |
+| `PUT /api/docs/{코드}/sharing/link` | 링크 권한 `{linkAccess: EDIT\|VIEW\|NONE}` |
+| `PUT /api/docs/{코드}/sharing/members` | 회원 등록·권한 변경 `{username, role: EDITOR\|VIEWER}` |
+| `DELETE /api/docs/{코드}/sharing/members/{아이디}` | 등록 해제 |
 
 ## 구조
 
@@ -93,9 +115,14 @@ http://localhost:8081 에서 새 문서를 만들거나 문서 코드로 들어�
 src/main/java/io/github/jihu1130/livedoc/
 ├── LivedocApplication.java        # 진입점
 ├── config/
-│   └── WebSocketConfig.java       # /ws/{roomId} 엔드포인트 등록
+│   └── WebSocketConfig.java       # /ws/{roomId} 엔드포인트 등록, 로그인 세션 연결
 ├── doc/
-│   ├── Document.java              # 문서 목록 (코드, 만든 회원)
+│   ├── Document.java              # 문서 목록 (코드, 소유자, 링크 권한)
+│   ├── DocMember.java             # 소유자가 등록한 회원과 권한
+│   ├── DocMemberRepository.java
+│   ├── DocRole.java               # OWNER / EDITOR / VIEWER
+│   ├── LinkAccess.java            # 링크 권한 EDIT / VIEW / NONE
+│   ├── DocAccessService.java      # 권한 계산, 공유 설정 변경
 │   ├── DocumentRepository.java
 │   ├── DocUpdate.java             # Yjs 업데이트 엔티티 (방 ID 포함)
 │   ├── DocUpdateRepository.java   # JPA 리포지토리
@@ -111,12 +138,12 @@ src/main/java/io/github/jihu1130/livedoc/
 │   ├── AuthController.java        # /api/auth/signup, login, logout, me (세션)
 │   ├── RecentDocController.java   # GET·POST /api/me/recent (로그인 필요)
 │   ├── DocPageController.java     # /doc/{코드} → 에디터 화면
-│   └── DocApiController.java      # POST /api/docs (생성), GET /api/docs/{코드}/exists
+│   └── DocApiController.java      # 문서 생성·존재 확인, 내 권한, 공유 설정 API
 └── websocket/
     ├── Room.java                  # 방별 접속자·스냅샷 요청 상태
-    └── YjsRelayHandler.java       # 중계, 스냅샷 요청, 접속자 상태 중계
+    └── YjsRelayHandler.java       # 중계, 스냅샷 요청, 접속자 상태 중계, 권한 적용
 src/main/resources/
-├── application.yaml               # 포트 8081, H2 DB, 정적 파일 캐시 설정
+├── application.yaml               # 포트 8888, H2 DB, 정적 파일 캐시 설정
 └── static/
     ├── index.html                 # 첫 화면 (새 문서 / 코드로 들어가기 / 최근 문서)
     ├── doc.html                   # 에디터 화면 + import map
@@ -133,7 +160,8 @@ src/main/resources/
 
 ## 한계
 
-- 로그인은 선택 사항이며 문서 권한은 없습니다. 문서 코드를 아는 사람은 누구나 열고 편집할 수 있습니다.
+- 로그인하지 않고 만든 문서는 권한을 정할 수 없습니다(누구나 편집). 소유자를 넘기는 기능도 없습니다.
+- 권한은 접속할 때의 로그인 상태로 정해집니다. 다른 탭에서 로그아웃해도 이미 열린 문서 연결은 새로고침 전까지 그대로입니다.
 - 접속자 이름은 브라우저가 알리는 값이라 서버가 검증하지 않습니다.
 - 로그인 세션은 서버 메모리에 있어 서버를 재시작하면 다시 로그인해야 합니다.
 - 스냅샷은 접속 중인 브라우저가 있어야 만들어집니다.
