@@ -133,6 +133,24 @@ export const setupPages = (quill, { canEdit }) => {
   document.fonts?.addEventListener?.('loadingdone', schedule);
   schedule();
 
+  // 쪽 나눔 블록은 앞 쪽의 남은 빈 공간을 채우고 있어서, 그 빈 곳을 눌러도 커서가 들어가지 않는다.
+  // → 누르면 그 쪽 내용의 끝(쪽 나눔 바로 앞 줄 끝)에 커서를 둔다. 앞에 줄이 없으면 빈 줄을 만든다.
+  root.addEventListener('mousedown', (e) => {
+    const node = e.target.closest?.('.ql-page-break');
+    if (!node || e.button !== 0) return;
+    e.preventDefault();
+    const blot = quill.constructor.find(node);
+    if (!blot) return;
+    const at = quill.getIndex(blot);
+    if (at === 0) {
+      if (!canEdit()) return;
+      quill.insertText(0, '\n', 'user');
+      quill.setSelection(0, 0, 'user');
+    } else {
+      quill.setSelection(at - 1, 0, 'user');
+    }
+  });
+
   /** 커서 위치에 쪽 나눔을 넣고 다음 쪽으로 커서 이동 */
   const insertPageBreak = (index) => {
     if (!canEdit()) return;
