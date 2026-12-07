@@ -534,3 +534,54 @@ body.sheet-body.read-only .grid td { cursor: default; }
 .type-icon.small { width: 26px; height: 26px; font-size: 12px; border-radius: 6px; }
 .recent li a { flex-direction: row; align-items: center; gap: 10px; }
 .recent-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+/* ---------- 문서(워드): A4 용지 화면 ---------- */
+body.doc-body { background: #e9ebef; }
+.doc-body .page { max-width: calc(210mm + 32px); }
+.doc-body .ql-toolbar.ql-snow { border-radius: 10px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0, 0, 0, .06); }
+.doc-body .ql-container.ql-snow {
+  border: none;
+  border-radius: 2px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .12), 0 8px 24px rgba(0, 0, 0, .06);
+  font-family: "Noto Sans KR", -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+}
+/* A4: 210mm × 297mm, 여백 25mm. 297mm마다 옅은 선으로 쪽 경계를 표시 */
+.doc-body .ql-editor {
+  min-height: 297mm;
+  padding: 25mm 25mm 30mm;
+  background-image: repeating-linear-gradient(to bottom,
+    transparent 0, transparent calc(297mm - 1px), #d5d9e0 calc(297mm - 1px), #d5d9e0 297mm);
+}
+.doc-body .ql-editor.ql-blank::before { left: 25mm; right: 25mm; }
+body.doc-body.read-only .ql-container.ql-snow { border-radius: 2px; }
+@media (max-width: 860px) {
+  .doc-body .ql-editor { min-height: 60vh; padding: 24px 20px; background-image: none; }
+  .doc-body .ql-editor.ql-blank::before { left: 20px; right: 20px; }
+}
+
+/* 본문 안 이미지·표 */
+.ql-editor img { max-width: 100%; height: auto; border-radius: 2px; }
+.ql-editor table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 8px 0; }
+.ql-editor td { border: 1px solid #c9ced6; padding: 6px 8px; vertical-align: top; min-width: 2em; }
+.ql-snow .ql-picker.ql-font { width: 110px; }
+.ql-snow .ql-picker.ql-size { width: 64px; }
+.ql-toolbar .ql-table svg { width: 18px; height: 18px; }
+
+/* 표 편집 버튼 (커서가 표 안에 있을 때) */
+.table-tools {
+  position: sticky; top: 104px; z-index: 6;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+  margin: -10px 0 10px; padding: 6px 10px;
+  border: 1px solid #c7d2fe; border-radius: 10px;
+  background: #eef2ff;
+  font-size: 12px;
+}
+.table-tools[hidden] { display: none; }
+.table-tools .label { font-weight: 700; color: var(--accent); margin-right: 4px; }
+.table-tools button {
+  padding: 3px 8px; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--text); font: inherit; cursor: pointer;
+}
+.table-tools button:hover { background: var(--paper); border-color: #c7d2fe; }
+.table-tools button.danger { color: var(--err); }
+.table-tools .sep { width: 1px; height: 16px; margin: 0 4px; background: #c7d2fe; }

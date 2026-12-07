@@ -11,6 +11,42 @@ import { setupShare } from './common/share.js';
 
 Quill.register('modules/cursors', QuillCursors);
 
+// 글꼴·글자 크기는 class 대신 style(font-family, font-size)로 저장 → 목록에 없는 값은 버려짐
+const FONTS = [
+  ['Noto Sans KR', '노토 산스'],
+  ['Nanum Gothic', '나눔고딕'],
+  ['Nanum Myeongjo', '나눔명조'],
+  ['Gowun Batang', '고운바탕'],
+  ['Nanum Gothic Coding', '나눔고딕코딩'],
+];
+const SIZES = ['10px', '12px', '14px', '18px', '24px', '32px'];
+const FontStyle = Quill.import('attributors/style/font');
+FontStyle.whitelist = FONTS.map(([value]) => value);
+Quill.register(FontStyle, true);
+const SizeStyle = Quill.import('attributors/style/size');
+SizeStyle.whitelist = SIZES;
+Quill.register(SizeStyle, true);
+
+// 툴바 목록에 보일 이름 (Quill은 CSS content로 표시)
+const pickerCss = [
+  ...FONTS.map(([value, label]) => `.ql-picker.ql-font .ql-picker-item[data-value="${value}"]::before,
+    .ql-picker.ql-font .ql-picker-label[data-value="${value}"]::before { content: "${label}"; font-family: "${value}"; }`),
+  ...SIZES.map((v) => `.ql-picker.ql-size .ql-picker-item[data-value="${v}"]::before,
+    .ql-picker.ql-size .ql-picker-label[data-value="${v}"]::before { content: "${parseInt(v, 10)}"; }`),
+  // 기본값(값 없음) 이름
+  `.ql-picker.ql-font .ql-picker-label:not([data-value])::before,
+    .ql-picker.ql-font .ql-picker-item:not([data-value])::before { content: "기본 글꼴"; }`,
+  `.ql-picker.ql-size .ql-picker-label:not([data-value])::before,
+    .ql-picker.ql-size .ql-picker-item:not([data-value])::before { content: "16"; }`,
+  `.ql-picker.ql-header .ql-picker-label:not([data-value])::before,
+    .ql-picker.ql-header .ql-picker-item:not([data-value])::before { content: "본문"; }`,
+  ...[1, 2, 3].map((n) => `.ql-picker.ql-header .ql-picker-label[data-value="${n}"]::before,
+    .ql-picker.ql-header .ql-picker-item[data-value="${n}"]::before { content: "제목 ${n}"; }`),
+].join('\n');
+document.head.append(Object.assign(document.createElement('style'), { textContent: pickerCss }));
+
+const TABLE_ICON = '<svg viewBox="0 0 18 18"><rect class="ql-stroke" x="2.5" y="3" width="13" height="12" rx="1"/><path class="ql-stroke" d="M2.5 7h13M2.5 11h13M7 3v12M11.5 3v12"/></svg>';
+
 const { roomId, access, initialTitle } = await openDocument('DOC');
 
 // ---------- 에디터 ----------
@@ -19,18 +55,123 @@ const quill = new Quill('#editor', {
   placeholder: '여기에 입력하세요...',
   modules: {
     cursors: { transformOnTextChange: true }, // 다른 사람 커서 표시
-    toolbar: [
-      [{ header: [1, 2, 3, false] }],
-      ['bold', 'italic', 'underline', 'strike'],
-      [{ color: [] }, { background: [] }],
-      [{ list: 'ordered' }, { list: 'bullet' }, { list: 'check' }],
-      ['blockquote', 'code-block', 'link'],
-      [{ align: [] }],
-      ['clean'],
-    ],
+    table: true,
+    toolbar: {
+      container: [
+        [{ font: [false, ...FONTS.map(([value]) => value)] }, { size: [SIZES[0], SIZES[1], SIZES[2], false, ...SIZES.slice(3)] }],
+        [{ header: [1, 2, 3, false] }],
+        ['bold', 'italic', 'underline', 'strike', { script: 'sub' }, { script: 'super' }],
+        [{ color: [] }, { background: [] }],
+        [{ list: 'ordered' }, { list: 'bullet' }, { list: 'check' }, { indent: '-1' }, { indent: '+1' }],
+        [{ align: [] }],
+        ['blockquote', 'code-block', 'link', 'image', 'table'],
+        ['clean'],
+      ],
+      handlers: {
+        image: () => imageInput.click(),
+        table: () => insertTable(),
+      },
+    },
     history: { userOnly: true }, // 실행 취소는 내 입력만
   },
 });
+document.querySelector('.ql-toolbar .ql-table').innerHTML = TABLE_ICON;
+for (const [sel, title] of [['.ql-font', '글꼴'], ['.ql-size', '글자 크기'], ['.ql-image', '이미지 넣기'], ['.ql-table', '표 넣기 (3×3)'],
+  ['.ql-indent[value="-1"]', '내어쓰기'], ['.ql-indent[value="+1"]', '들여쓰기'], ['.ql-link', '링크']]) {
+  document.querySelector(`.ql-toolbar ${sel}`)?.setAttribute('title', title);
+}
+
+// ---------- 표 ----------
+const tableModule = quill.getModule('table');
+const tableTools = document.getElementById('table-tools');
+const insertTable = () => {
+  if (!role.canEdit()) return;
+  // 표 바로 다음 줄에서 이어 쓸 수 있도록 빈 줄 안이 아니면 줄을 바꾼 뒤 넣는다
+  const range = quill.getSelection(true);
+  if (tableModule.getTable(range)[0]) return toast('표 안에는 표를 넣을 수 없습니다.');
+  // 지금 줄에 글이 있으면 그 줄 끝에서 줄을 바꾸고 새 줄에 넣는다 (글이 표 안으로 들어가지 않게)
+  const [line] = quill.getLine(range.index);
+  let index = range.index;
+  if (line && line.length() > 1) {
+    index = quill.getIndex(line) + line.length() - 1;
+    quill.insertText(index, '\n', 'user');
+    index += 1;
+  }
+  quill.setSelection(index, 0, 'silent');
+  tableModule.insertTable(3, 3);
+};
+// 표 편집 버튼은 서식 툴바 바로 아래에 붙인다 (툴바가 두 줄이 되어도 겹치지 않게 위치 계산)
+const qlToolbar = document.querySelector('.ql-toolbar');
+qlToolbar.after(tableTools);
+const placeTableTools = () => {
+  // 51px: 상단 바 높이 (툴바도 그 아래에 붙어 있음)
+  tableTools.style.top = `${51 + qlToolbar.offsetHeight + 4}px`;
+};
+placeTableTools();
+window.addEventListener('resize', placeTableTools);
+/** 커서가 표 안에 있을 때만 표 편집 버튼을 보인다 */
+const updateTableTools = () => {
+  const range = quill.getSelection();
+  tableTools.hidden = !(range && role.canEdit() && tableModule.getTable(range)[0]);
+};
+quill.on('editor-change', updateTableTools);
+tableTools.addEventListener('mousedown', (e) => e.preventDefault()); // 누를 때 커서 유지
+tableTools.addEventListener('click', (e) => {
+  const action = e.target.closest('button')?.dataset.table;
+  if (!action || !role.canEdit()) return;
+  tableModule[action]();
+  updateTableTools();
+});
+
+// ---------- 이미지 ----------
+// 파일은 서버에 올리고 문서에는 주소만 넣는다 (툴바 버튼, 붙여넣기, 끌어다 놓기)
+const imageInput = document.getElementById('image-file');
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const uploadImage = async (file) => {
+  if (!role.canEdit()) return;
+  if (file.size > MAX_IMAGE_BYTES) return toast('이미지는 5MB까지 넣을 수 있습니다.');
+  const range = quill.getSelection(true);
+  toast('이미지를 올리는 중...');
+  try {
+    const res = await fetch(`/api/docs/${roomId}/images`, {
+      method: 'POST',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: file,
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error ?? '이미지를 올리지 못했습니다.');
+    quill.insertEmbed(range.index, 'image', body.url, 'user');
+    quill.setSelection(range.index + 1, 0, 'user');
+  } catch (err) {
+    toast(err.message);
+  }
+};
+imageInput.addEventListener('change', () => {
+  const file = imageInput.files[0];
+  imageInput.value = '';
+  if (file) uploadImage(file);
+});
+const imageFiles = (dataTransfer) => [...(dataTransfer?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+// capture: Quill이 이미지를 base64로 문서에 직접 넣기 전에 가로챈다
+quill.root.addEventListener('paste', (e) => {
+  const files = imageFiles(e.clipboardData);
+  if (!files.length) return;
+  e.preventDefault();
+  e.stopPropagation();
+  files.forEach(uploadImage);
+}, true);
+quill.root.addEventListener('drop', (e) => {
+  const files = imageFiles(e.dataTransfer);
+  if (!files.length) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const pos = document.caretRangeFromPoint?.(e.clientX, e.clientY);
+  if (pos) {
+    const blot = Quill.find(pos.startContainer, true);
+    if (blot) quill.setSelection(quill.getIndex(blot) + pos.startOffset, 0, 'user');
+  }
+  files.forEach(uploadImage);
+}, true);
 
 // ---------- 권한 (보기 전용이면 본문·제목을 고칠 수 없음) ----------
 const titleInput = document.getElementById('doc-title');
@@ -42,6 +183,7 @@ const applyRole = () => {
   document.body.classList.toggle('read-only', !role.canEdit());
   roleBadge.hidden = role.canEdit();
   shareBtn.hidden = role.get() !== 'OWNER';
+  updateTableTools();
 };
 const role = createRole(access.role, applyRole);
 applyRole();

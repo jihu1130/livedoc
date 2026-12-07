@@ -24,7 +24,14 @@
   - 복사·잘라내기·붙여넣기는 탭으로 구분된 텍스트라 엑셀·구글 시트와 주고받을 수 있습니다.
   - 실행 취소·다시 실행(Ctrl+Z / Ctrl+Y)은 내 편집만 되돌립니다.
   - 다른 사람이 선택한 셀이 이름과 색 테두리로 보입니다.
-- **리치 텍스트**(문서): 제목, 굵게/기울임/밑줄/취소선, 글자색·배경색, 번호·글머리·체크 목록, 인용, 코드 블록, 링크, 정렬
+- **문서(워드)**
+  - A4 용지(210×297mm, 여백 25mm)처럼 보이는 화면, 297mm마다 쪽 경계선
+  - 글꼴(노토 산스, 나눔고딕, 나눔명조, 고운바탕, 나눔고딕코딩), 글자 크기(10~32), 제목 1~3
+  - 굵게/기울임/밑줄/취소선, 아래·위 첨자, 글자색·배경색, 번호·글머리·체크 목록, 들여쓰기, 정렬, 인용, 코드 블록, 링크
+  - **표**: 툴바의 표 버튼으로 3×3 표를 넣고, 커서가 표 안에 있으면 나오는 버튼으로 행·열 추가·삭제, 표 삭제
+  - **이미지**: 툴바 버튼, 붙여넣기, 끌어다 놓기로 넣습니다. PNG·JPG·GIF·WEBP, 5MB까지
+    - 파일은 서버(`doc_image` 테이블)에 저장하고 문서에는 주소(`/api/images/{id}`)만 들어갑니다.
+    - 올리기는 편집 권한, 보기는 그 문서를 열 수 있는 사람만 됩니다. 파일 앞부분으로 실제 형식인지 확인합니다(SVG 불가).
 - **로그인 / 회원가입** (`/login.html`, 선택 사항)
   - 아이디: 영문·숫자 3~20자 / 별명: 선택(비우면 아이디) / 비밀번호: 영문·숫자·특수문자 8자 이상
   - 비밀번호는 BCrypt 해시로만 저장하고, 로그인 상태는 서버 세션으로 유지합니다.
@@ -136,6 +143,8 @@ WebSocket 연결 시 로그인 세션의 회원 id를 함께 넘겨받아(`HttpS
 | `PUT /api/docs/{코드}/sharing/link` | 링크 권한 `{linkAccess: EDIT\|VIEW\|NONE}` |
 | `PUT /api/docs/{코드}/sharing/members` | 회원 등록·권한 변경 `{username, role: EDITOR\|VIEWER}` |
 | `DELETE /api/docs/{코드}/sharing/members/{아이디}` | 등록 해제 |
+| `POST /api/docs/{코드}/images` | 이미지 올리기 (본문: 파일 그대로, `Content-Type: image/png` 등) → `{url}` |
+| `GET /api/images/{id}` | 이미지 보기 (그 문서를 열 수 있어야 함) |
 
 ## 구조
 
@@ -148,22 +157,26 @@ src/main/java/io/github/jihu1130/livedoc/
 │   ├── AuthController.java        # /api/auth/signup, login, logout, me (세션)
 │   ├── DocApiController.java      # 문서 생성·존재 확인, 내 권한, 공유 설정 API
 │   ├── DocPageController.java     # /doc/{코드} → 종류에 맞는 편집 화면
+│   ├── ImageController.java       # 문서 이미지 올리기·보기
 │   └── RecentDocController.java   # GET·POST /api/me/recent (로그인 필요)
 ├── service/                       # 비즈니스 로직
 │   ├── DocService.java            # 문서 생성/종류/존재 확인/저장/스냅샷 교체, 기존 방 등록
 │   ├── DocAccessService.java      # 권한 계산, 공유 설정 변경
 │   ├── UserService.java           # 회원가입·로그인 검증, BCrypt
-│   └── RecentDocService.java      # 최근 문서 방문 기록, 페이지 조회
+│   ├── RecentDocService.java      # 최근 문서 방문 기록, 페이지 조회
+│   └── ImageService.java          # 이미지 형식·크기·권한 확인, 저장
 ├── repository/                    # JPA 리포지토리
 │   ├── DocumentRepository.java
 │   ├── DocUpdateRepository.java
 │   ├── DocMemberRepository.java
+│   ├── DocImageRepository.java
 │   ├── UserRepository.java
 │   └── RecentDocRepository.java
 ├── domain/                        # 엔티티, enum
 │   ├── Document.java              # 문서 목록 (코드, 종류, 소유자, 링크 권한)
 │   ├── DocUpdate.java             # Yjs 업데이트 (방 ID 포함)
 │   ├── DocMember.java             # 소유자가 등록한 회원과 권한
+│   ├── DocImage.java              # 문서에 넣은 이미지 파일
 │   ├── User.java                  # 회원 (아이디, 별명, 비밀번호 해시)
 │   ├── RecentDoc.java             # 회원별 최근 문서 (회원·문서마다 1건)
 │   ├── DocType.java               # 문서 종류 DOC(워드) / SHEET(엑셀)
@@ -182,7 +195,7 @@ src/main/resources/
     ├── css/style.css              # 스타일
     └── js/
         ├── home.js                # 첫 화면 동작
-        ├── app.js                 # 문서(워드) 편집: Quill 에디터, 입력 중 표시
+        ├── app.js                 # 문서(워드) 편집: Quill 에디터, 글꼴·크기, 표, 이미지, 입력 중 표시
         ├── sheet.js               # 스프레드시트 편집: 표, 선택, 입력, 서식, 복사·붙여넣기
         ├── sheet/formula.js       # 수식 분석·계산
         ├── common/                # 두 편집 화면 공통
@@ -203,5 +216,6 @@ src/main/resources/
 - 접속자 이름은 브라우저가 알리는 값이라 서버가 검증하지 않습니다.
 - 로그인 세션은 서버 메모리에 있어 서버를 재시작하면 다시 로그인해야 합니다.
 - 스냅샷은 접속 중인 브라우저가 있어야 만들어집니다.
+- 문서에서 이미지를 지워도 서버의 이미지 파일은 남습니다(실행 취소로 되살릴 수 있도록).
 - 서버를 끈 상태에서 `data/` 폴더를 지우면 모든 문서가 초기화됩니다.
 - 방 기능 이전에 저장된 메모는 문서 코드 `default` (`/doc/default`) 에서 볼 수 있습니다.
