@@ -177,6 +177,7 @@ export const setupPresence = async ({ doc, awareness, origin, toast }) => {
     const seen = new Set();
     for (const [id, state] of awareness.getStates()) {
       if (id === doc.clientID || !state.pointer || !state.user) continue;
+      if (me.account && state.user.account === me.account) continue; // 내 계정의 다른 창
       seen.add(id);
       let el = pointerEls.get(id);
       if (!el) {

@@ -895,3 +895,4 @@ body.doc-body.read-only .ql-container.ql-snow { border-radius: 2px; }
 .sheet-menu button:hover:not(:disabled) { background: var(--accent-soft); }
 .sheet-menu button:disabled { opacity: .4; cursor: default; }
 .sheet-menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 2px; }
+.fmt-label { font-size: 12px; color: var(--muted); margin: 0 4px 0 2px; white-space: nowrap; }

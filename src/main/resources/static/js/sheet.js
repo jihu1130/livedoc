@@ -315,6 +315,8 @@ const renderRemoteSelections = () => {
   const seen = new Set();
   for (const [id, state] of awareness.getStates()) {
     if (id === doc.clientID || !state.sel || !state.user) continue;
+    const mine = awareness.getLocalState()?.user?.account;
+    if (mine && state.user.account === mine) continue; // 내 계정의 다른 창
     const { sel, user } = state;
     if (![sel.r1, sel.r2, sel.r, sel.c1, sel.c2, sel.c].every(Number.isInteger)) continue;
     if (sel.r2 >= ROWS || sel.c2 >= COLS || sel.r1 < 0 || sel.c1 < 0) continue;
