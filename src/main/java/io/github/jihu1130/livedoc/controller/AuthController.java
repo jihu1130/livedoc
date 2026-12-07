@@ -1,8 +1,8 @@
-package io.github.jihu1130.livedoc.web;
+package io.github.jihu1130.livedoc.controller;
 
-import io.github.jihu1130.livedoc.user.User;
-import io.github.jihu1130.livedoc.user.UserService;
-import io.github.jihu1130.livedoc.user.UserService.AuthException;
+import io.github.jihu1130.livedoc.domain.User;
+import io.github.jihu1130.livedoc.service.UserService;
+import io.github.jihu1130.livedoc.service.UserService.AuthException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.http.HttpStatus;

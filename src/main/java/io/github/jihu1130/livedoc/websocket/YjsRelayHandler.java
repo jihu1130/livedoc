@@ -1,8 +1,8 @@
 package io.github.jihu1130.livedoc.websocket;
 
-import io.github.jihu1130.livedoc.doc.DocAccessService;
-import io.github.jihu1130.livedoc.doc.DocRole;
-import io.github.jihu1130.livedoc.doc.DocService;
+import io.github.jihu1130.livedoc.domain.DocRole;
+import io.github.jihu1130.livedoc.service.DocAccessService;
+import io.github.jihu1130.livedoc.service.DocService;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.CloseStatus;

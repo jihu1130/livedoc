@@ -1,6 +1,7 @@
-package io.github.jihu1130.livedoc.user;
+package io.github.jihu1130.livedoc.service;
 
-import io.github.jihu1130.livedoc.doc.DocService;
+import io.github.jihu1130.livedoc.domain.RecentDoc;
+import io.github.jihu1130.livedoc.repository.RecentDocRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;

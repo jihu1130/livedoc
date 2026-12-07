@@ -1,5 +1,10 @@
-package io.github.jihu1130.livedoc.doc;
+package io.github.jihu1130.livedoc.service;
 
+import io.github.jihu1130.livedoc.domain.DocType;
+import io.github.jihu1130.livedoc.domain.DocUpdate;
+import io.github.jihu1130.livedoc.domain.Document;
+import io.github.jihu1130.livedoc.repository.DocUpdateRepository;
+import io.github.jihu1130.livedoc.repository.DocumentRepository;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;

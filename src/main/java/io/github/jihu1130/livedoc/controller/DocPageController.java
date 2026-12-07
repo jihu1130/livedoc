@@ -1,7 +1,7 @@
-package io.github.jihu1130.livedoc.web;
+package io.github.jihu1130.livedoc.controller;
 
-import io.github.jihu1130.livedoc.doc.DocService;
-import io.github.jihu1130.livedoc.doc.DocType;
+import io.github.jihu1130.livedoc.domain.DocType;
+import io.github.jihu1130.livedoc.service.DocService;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;

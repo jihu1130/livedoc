@@ -1,5 +1,6 @@
-package io.github.jihu1130.livedoc.user;
+package io.github.jihu1130.livedoc.repository;
 
+import io.github.jihu1130.livedoc.domain.RecentDoc;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;

@@ -1,4 +1,4 @@
-package io.github.jihu1130.livedoc.doc;
+package io.github.jihu1130.livedoc.domain;
 
 import jakarta.persistence.*;
 

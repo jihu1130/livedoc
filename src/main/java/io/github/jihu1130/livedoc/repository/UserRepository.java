@@ -1,5 +1,6 @@
-package io.github.jihu1130.livedoc.user;
+package io.github.jihu1130.livedoc.repository;
 
+import io.github.jihu1130.livedoc.domain.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;

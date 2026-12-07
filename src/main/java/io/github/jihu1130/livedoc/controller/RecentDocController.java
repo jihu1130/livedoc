@@ -1,9 +1,9 @@
-package io.github.jihu1130.livedoc.web;
+package io.github.jihu1130.livedoc.controller;
 
-import io.github.jihu1130.livedoc.doc.DocService;
-import io.github.jihu1130.livedoc.doc.DocType;
-import io.github.jihu1130.livedoc.user.RecentDoc;
-import io.github.jihu1130.livedoc.user.RecentDocService;
+import io.github.jihu1130.livedoc.domain.DocType;
+import io.github.jihu1130.livedoc.domain.RecentDoc;
+import io.github.jihu1130.livedoc.service.DocService;
+import io.github.jihu1130.livedoc.service.RecentDocService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.data.domain.Page;
 import org.springframework.http.ResponseEntity;

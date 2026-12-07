@@ -1,7 +1,13 @@
-package io.github.jihu1130.livedoc.doc;
+package io.github.jihu1130.livedoc.service;
 
-import io.github.jihu1130.livedoc.user.User;
-import io.github.jihu1130.livedoc.user.UserRepository;
+import io.github.jihu1130.livedoc.domain.DocMember;
+import io.github.jihu1130.livedoc.domain.DocRole;
+import io.github.jihu1130.livedoc.domain.Document;
+import io.github.jihu1130.livedoc.domain.LinkAccess;
+import io.github.jihu1130.livedoc.domain.User;
+import io.github.jihu1130.livedoc.repository.DocMemberRepository;
+import io.github.jihu1130.livedoc.repository.DocumentRepository;
+import io.github.jihu1130.livedoc.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

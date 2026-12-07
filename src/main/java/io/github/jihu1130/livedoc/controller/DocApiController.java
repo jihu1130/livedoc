@@ -1,13 +1,13 @@
-package io.github.jihu1130.livedoc.web;
+package io.github.jihu1130.livedoc.controller;
 
-import io.github.jihu1130.livedoc.doc.DocAccessService;
-import io.github.jihu1130.livedoc.doc.DocAccessService.AccessException;
-import io.github.jihu1130.livedoc.doc.DocAccessService.Member;
-import io.github.jihu1130.livedoc.doc.DocAccessService.Sharing;
-import io.github.jihu1130.livedoc.doc.DocRole;
-import io.github.jihu1130.livedoc.doc.DocService;
-import io.github.jihu1130.livedoc.doc.DocType;
-import io.github.jihu1130.livedoc.doc.LinkAccess;
+import io.github.jihu1130.livedoc.domain.DocRole;
+import io.github.jihu1130.livedoc.domain.DocType;
+import io.github.jihu1130.livedoc.domain.LinkAccess;
+import io.github.jihu1130.livedoc.service.DocAccessService;
+import io.github.jihu1130.livedoc.service.DocAccessService.AccessException;
+import io.github.jihu1130.livedoc.service.DocAccessService.Member;
+import io.github.jihu1130.livedoc.service.DocAccessService.Sharing;
+import io.github.jihu1130.livedoc.service.DocService;
 import io.github.jihu1130.livedoc.websocket.YjsRelayHandler;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;

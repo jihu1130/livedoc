@@ -1,5 +1,7 @@
-package io.github.jihu1130.livedoc.user;
+package io.github.jihu1130.livedoc.service;
 
+import io.github.jihu1130.livedoc.domain.User;
+import io.github.jihu1130.livedoc.repository.UserRepository;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

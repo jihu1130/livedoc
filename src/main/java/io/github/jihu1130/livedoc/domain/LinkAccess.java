@@ -1,4 +1,4 @@
-package io.github.jihu1130.livedoc.doc;
+package io.github.jihu1130.livedoc.domain;
 
 /** 문서 코드(링크)만 아는 사람이 할 수 있는 일 */
 public enum LinkAccess {

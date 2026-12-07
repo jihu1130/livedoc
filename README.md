@@ -144,30 +144,31 @@ src/main/java/io/github/jihu1130/livedoc/
 ├── LivedocApplication.java        # 진입점
 ├── config/
 │   └── WebSocketConfig.java       # /ws/{roomId} 엔드포인트 등록, 로그인 세션 연결
-├── doc/
-│   ├── Document.java              # 문서 목록 (코드, 종류, 소유자, 링크 권한)
-│   ├── DocType.java               # 문서 종류 DOC(워드) / SHEET(엑셀)
-│   ├── DocMember.java             # 소유자가 등록한 회원과 권한
-│   ├── DocMemberRepository.java
-│   ├── DocRole.java               # OWNER / EDITOR / VIEWER
-│   ├── LinkAccess.java            # 링크 권한 EDIT / VIEW / NONE
-│   ├── DocAccessService.java      # 권한 계산, 공유 설정 변경
-│   ├── DocumentRepository.java
-│   ├── DocUpdate.java             # Yjs 업데이트 엔티티 (방 ID 포함)
-│   ├── DocUpdateRepository.java   # JPA 리포지토리
-│   └── DocService.java            # 문서 생성/존재 확인/저장/스냅샷 교체, 기존 방 등록
-├── user/
-│   ├── User.java                  # 회원 (아이디, 별명, 비밀번호 해시)
-│   ├── UserRepository.java
-│   ├── UserService.java           # 회원가입·로그인 검증, BCrypt
-│   ├── RecentDoc.java             # 회원별 최근 문서 (회원·문서마다 1건)
-│   ├── RecentDocRepository.java
-│   └── RecentDocService.java      # 방문 기록, 페이지 조회
-├── web/
+├── controller/                    # HTTP 요청 처리
 │   ├── AuthController.java        # /api/auth/signup, login, logout, me (세션)
-│   ├── RecentDocController.java   # GET·POST /api/me/recent (로그인 필요)
+│   ├── DocApiController.java      # 문서 생성·존재 확인, 내 권한, 공유 설정 API
 │   ├── DocPageController.java     # /doc/{코드} → 종류에 맞는 편집 화면
-│   └── DocApiController.java      # 문서 생성·존재 확인, 내 권한, 공유 설정 API
+│   └── RecentDocController.java   # GET·POST /api/me/recent (로그인 필요)
+├── service/                       # 비즈니스 로직
+│   ├── DocService.java            # 문서 생성/종류/존재 확인/저장/스냅샷 교체, 기존 방 등록
+│   ├── DocAccessService.java      # 권한 계산, 공유 설정 변경
+│   ├── UserService.java           # 회원가입·로그인 검증, BCrypt
+│   └── RecentDocService.java      # 최근 문서 방문 기록, 페이지 조회
+├── repository/                    # JPA 리포지토리
+│   ├── DocumentRepository.java
+│   ├── DocUpdateRepository.java
+│   ├── DocMemberRepository.java
+│   ├── UserRepository.java
+│   └── RecentDocRepository.java
+├── domain/                        # 엔티티, enum
+│   ├── Document.java              # 문서 목록 (코드, 종류, 소유자, 링크 권한)
+│   ├── DocUpdate.java             # Yjs 업데이트 (방 ID 포함)
+│   ├── DocMember.java             # 소유자가 등록한 회원과 권한
+│   ├── User.java                  # 회원 (아이디, 별명, 비밀번호 해시)
+│   ├── RecentDoc.java             # 회원별 최근 문서 (회원·문서마다 1건)
+│   ├── DocType.java               # 문서 종류 DOC(워드) / SHEET(엑셀)
+│   ├── DocRole.java               # OWNER / EDITOR / VIEWER
+│   └── LinkAccess.java            # 링크 권한 EDIT / VIEW / NONE
 └── websocket/
     ├── Room.java                  # 방별 접속자·스냅샷 요청 상태
     └── YjsRelayHandler.java       # 중계, 스냅샷 요청, 접속자 상태 중계, 권한 적용
