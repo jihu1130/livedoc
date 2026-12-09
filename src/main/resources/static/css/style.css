@@ -930,6 +930,8 @@ body.doc-body.read-only .ql-container.ql-snow { border-radius: 2px; }
 .draw-canvas[data-tool="select"] #shapes > g { cursor: move; }
 .draw-canvas #grid-bg, .draw-canvas #draft, .draw-canvas #remote-drafts, .draw-canvas #selection { pointer-events: none; }
 .draw-canvas .sel-box { fill: none; stroke: var(--accent); }
+.draw-canvas .attach-box { fill: rgba(31, 79, 184, .06); stroke: var(--accent); pointer-events: none; }
+.draw-canvas[data-tool="arrow"] #shapes > g { cursor: crosshair; }
 .draw-text-editor {
   position: absolute; z-index: 5; margin: 0; padding: 0; min-width: 40px;
   border: 1px dashed var(--accent); outline: none; background: rgba(255, 255, 255, .9);

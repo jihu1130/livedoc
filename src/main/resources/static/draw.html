@@ -51,6 +51,8 @@
         <svg viewBox="0 0 16 16"><path d="M2.5 13.5c2-1 2.5-4 4.5-5s3 1.5 4.5 0 1-4 2-5.5"/></svg></button>
       <button type="button" data-tool="line" data-edit title="직선 (L)">
         <svg viewBox="0 0 16 16"><path d="M3 13L13 3"/></svg></button>
+      <button type="button" data-tool="arrow" data-edit title="화살표·연결선 (A): 도형에서 도형으로 끌면 붙어서 따라다닙니다">
+        <svg viewBox="0 0 16 16"><path d="M3 13L12.5 3.5M7.5 3.5h5v5"/></svg></button>
       <button type="button" data-tool="rect" data-edit title="사각형 (R)">
         <svg viewBox="0 0 16 16"><rect x="2.5" y="3.5" width="11" height="9" rx="1"/></svg></button>
       <button type="button" data-tool="ellipse" data-edit title="원 (O)">
@@ -74,6 +76,11 @@
         <option value="4" selected>4</option>
         <option value="8">8</option>
         <option value="16">굵게 16</option>
+      </select>
+      <select id="arrow-head" title="화살촉" aria-label="화살촉" data-edit>
+        <option value="end">→ 끝</option>
+        <option value="both">↔ 양쪽</option>
+        <option value="none">— 연결선</option>
       </select>
       <span class="sep"></span>
       <button type="button" id="delete" data-edit title="선택한 도형 삭제 (Delete)">

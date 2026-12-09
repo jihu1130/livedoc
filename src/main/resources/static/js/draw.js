@@ -59,6 +59,16 @@ const addShape = (shape) => {
 const deleteShapes = (ids) => {
   if (!ids.length) return;
   edit(() => {
+    // 지울 도형에 붙은 화살표는 지금 자리에 끝을 고정한다 (화살표는 남김)
+    const gone = new Set(ids);
+    for (const [aid, a] of shapes.entries()) {
+      if (a.type !== 'arrow' || gone.has(aid) || !(gone.has(a.from) || gone.has(a.to))) continue;
+      const ends = arrowEnds(a, shapeLookup).map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+      const next = { ...a, points: ends };
+      if (gone.has(a.from)) delete next.from;
+      if (gone.has(a.to)) delete next.to;
+      shapes.set(aid, next);
+    }
     for (const id of ids) shapes.delete(id);
     // 뒤에서부터 지워야 앞 번호가 밀리지 않는다
     const arr = order.toArray();
@@ -92,10 +102,110 @@ const pathOf = (points) => {
 
 const TEXT_FONT = '"Noto Sans KR", "Malgun Gothic", sans-serif';
 
-/** 도형의 보이는 SVG 요소 */
-const drawShape = (s) => {
+// ---------- 화살표·연결선 ----------
+// { type: 'arrow', points: [[x1, y1], [x2, y2]], from, to, head, stroke, width }
+// from·to: 붙은 도형 id (없으면 points의 그 끝 좌표를 그대로 씀). 붙은 끝은 그릴 때마다 도형 테두리로 계산하므로
+// 도형을 옮기면 따라온다. head: 'end'(기본) | 'both' | 'none'(연결선)
+const ATTACHABLE = new Set(['rect', 'ellipse', 'text', 'pen', 'line']);
+
+/** 도형의 경계 상자 { x, y, w, h } (그림 좌표). 글상자는 그려진 크기, 없으면 글자 수로 어림 */
+const boundsOf = (s, id) => {
+  if (s.type === 'rect' || s.type === 'ellipse') return { x: s.x, y: s.y, w: s.w, h: s.h };
+  if (s.type === 'text') {
+    const el = id && nodes.get(id)?.g.firstChild;
+    if (el?.isConnected) {
+      const b = el.getBBox();
+      if (b.width || b.height) return { x: b.x, y: b.y, w: b.width, h: b.height };
+    }
+    const lines = String(s.text ?? '').split('\n');
+    const size = s.size || 20;
+    return { x: s.x, y: s.y, w: Math.max(...lines.map((l) => l.length)) * size * 0.9, h: lines.length * size * 1.3 };
+  }
+  if (s.points?.length) {
+    const xs = s.points.map((p) => p[0]);
+    const ys = s.points.map((p) => p[1]);
+    const x = Math.min(...xs);
+    const y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+  }
+  return null;
+};
+
+/** 도형 가운데에서 toward 쪽으로 나간 직선이 도형 테두리와 만나는 점 (gap만큼 바깥) */
+const edgePoint = (s, id, toward, gap) => {
+  const b = boundsOf(s, id);
+  if (!b) return null;
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h / 2;
+  const dx = toward[0] - cx;
+  const dy = toward[1] - cy;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-6) return [cx, cy];
+  const hw = b.w / 2 + (s.width || 0) / 2;
+  const hh = b.h / 2 + (s.width || 0) / 2;
+  let t; // 가운데 → 테두리까지 (dx, dy) 배수
+  if (s.type === 'ellipse') t = 1 / Math.sqrt((dx / Math.max(hw, 1e-6)) ** 2 + (dy / Math.max(hh, 1e-6)) ** 2);
+  else t = Math.min(Math.abs(dx) > 1e-6 ? hw / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-6 ? hh / Math.abs(dy) : Infinity);
+  t = Math.min(t, 1); // 상대 끝이 도형 안이면 그 점까지
+  return [cx + dx * t + (dx / len) * gap, cy + dy * t + (dy / len) * gap];
+};
+const centerOf = (s, id) => {
+  const b = boundsOf(s, id);
+  return b ? [b.x + b.w / 2, b.y + b.h / 2] : null;
+};
+
+/** 화살표의 실제 양 끝 (붙은 도형이 있으면 테두리 위). lookup(id): 도형 찾기 */
+const arrowEnds = (s, lookup) => {
+  let [a, b] = s.points;
+  const from = s.from && s.from !== s.to ? lookup(s.from) : null;
+  const to = s.to && s.from !== s.to ? lookup(s.to) : null;
+  const gap = 3 + (s.width || 2) / 2;
+  const fromC = from && centerOf(from, s.from);
+  const toC = to && centerOf(to, s.to);
+  // 붙은 끝은 상대 끝(붙었으면 그 도형 가운데) 쪽 테두리로
+  if (from) a = edgePoint(from, s.from, toC ?? b, gap) ?? a;
+  if (to) b = edgePoint(to, s.to, fromC ?? a, gap) ?? b;
+  return [a, b];
+};
+
+/** 화살촉 (선 끝 b에서 a 반대쪽을 향하는 삼각형) */
+const headPath = (a, b, width) => {
+  const size = Math.max(9, width * 3.2);
+  const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const spread = Math.PI / 7;
+  const p1 = [b[0] - size * Math.cos(ang - spread), b[1] - size * Math.sin(ang - spread)];
+  const p2 = [b[0] - size * Math.cos(ang + spread), b[1] - size * Math.sin(ang + spread)];
+  return `M${b[0]} ${b[1]}L${p1[0]} ${p1[1]}L${p2[0]} ${p2[1]}Z`;
+};
+
+/** 화살표 선: 화살촉 안쪽까지만 그어 끝이 뭉툭하게 튀어나오지 않게 */
+const arrowLine = (a, b, s) => {
+  const size = Math.max(9, (s.width || 2) * 3.2) * 0.8;
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const ux = (b[0] - a[0]) / len;
+  const uy = (b[1] - a[1]) / len;
+  const head = s.head ?? 'end';
+  const cut = Math.min(size, len / 2);
+  const start = head === 'both' ? [a[0] + ux * cut, a[1] + uy * cut] : a;
+  const end = head === 'none' ? b : [b[0] - ux * cut, b[1] - uy * cut];
+  return `M${start[0]} ${start[1]}L${end[0]} ${end[1]}`;
+};
+
+const shapeLookup = (id) => shapes.get(id);
+
+/** 도형의 보이는 SVG 요소. lookup: 화살표가 붙은 도형을 찾는 함수 (내보내기·미리보기는 그 문서의 것) */
+const drawShape = (s, lookup = shapeLookup) => {
   const common = { stroke: s.stroke, 'stroke-width': s.width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
   switch (s.type) {
+    case 'arrow': {
+      const [a, b] = arrowEnds(s, lookup);
+      const g = svgEl('g');
+      g.append(svgEl('path', { ...common, d: arrowLine(a, b, s), fill: 'none' }));
+      const head = s.head ?? 'end';
+      if (head !== 'none') g.append(svgEl('path', { d: headPath(a, b, s.width), fill: s.stroke, stroke: s.stroke, 'stroke-width': 1, 'stroke-linejoin': 'round' }));
+      if (head === 'both') g.append(svgEl('path', { d: headPath(b, a, s.width), fill: s.stroke, stroke: s.stroke, 'stroke-width': 1, 'stroke-linejoin': 'round' }));
+      return g;
+    }
     case 'pen':
     case 'line':
       return svgEl('path', { ...common, d: pathOf(s.points), fill: 'none' });
@@ -119,11 +229,16 @@ const drawShape = (s) => {
 }
 
 /** 도형 하나의 그룹: 보이는 요소 + (선이 가늘어도 잘 잡히도록) 넓은 투명 영역 */
-const buildShapeNode = (id, s) => {
+const buildShapeNode = (id, s, lookup = shapeLookup) => {
   const g = svgEl('g', { 'data-id': id });
-  const visible = drawShape(s);
+  const visible = drawShape(s, lookup);
   g.append(visible);
-  if (s.type !== 'text') {
+  if (s.type === 'arrow') {
+    const [a, b] = arrowEnds(s, lookup);
+    g.append(svgEl('path', {
+      d: `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`, stroke: 'transparent', fill: 'none', 'stroke-width': Math.max((s.width || 1) + 8, 12),
+    }));
+  } else if (s.type !== 'text') {
     const hit = visible.cloneNode(true);
     hit.setAttribute('stroke', 'transparent');
     hit.setAttribute('stroke-width', Math.max((s.width || 1) + 8, 12));
@@ -183,7 +298,10 @@ const render = () => {
   }
   ids.forEach((id, i) => {
     const s = shapes.get(id);
-    const json = JSON.stringify(s);
+    // 화살표는 붙은 도형이 바뀌어도 다시 그린다
+    const json = s.type === 'arrow'
+      ? JSON.stringify([s, s.from && shapes.get(s.from), s.to && shapes.get(s.to)])
+      : JSON.stringify(s);
     let n = nodes.get(id);
     if (!n || n.json !== json) {
       const g = buildShapeNode(id, s);
@@ -240,7 +358,8 @@ const strokeInput = document.getElementById('stroke-color');
 const fillInput = document.getElementById('fill-color');
 const fillNoneBtn = document.getElementById('fill-none');
 const widthSelect = document.getElementById('stroke-width');
-const style = { stroke: strokeInput.value, fill: null, width: Number(widthSelect.value) };
+const headSelect = document.getElementById('arrow-head');
+const style = { stroke: strokeInput.value, fill: null, width: Number(widthSelect.value), head: 'end' };
 let tool = 'pen';
 
 const setTool = (next) => {
@@ -256,7 +375,11 @@ function updateToolbar() {
   for (const b of toolbar.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === tool);
   // 도형을 고르면 그 도형의 스타일을 보여준다
   const first = selected.size ? shapes.get([...selected][0]) : null;
-  const shown = first ? { stroke: first.stroke, fill: first.fill ?? null, width: first.width } : style;
+  const shown = first ? { stroke: first.stroke, fill: first.fill ?? null, width: first.width, head: first.head } : style;
+  if (first?.type === 'arrow' || !first) headSelect.value = shown.head ?? 'end';
+  // 화살촉은 화살표 도구이거나 화살표를 골랐을 때만
+  headSelect.hidden = !role.canEdit()
+    || !(tool === 'arrow' || [...selected].some((id) => shapes.get(id)?.type === 'arrow'));
   strokeInput.value = shown.stroke;
   if (shown.fill) fillInput.value = shown.fill;
   fillNoneBtn.classList.toggle('on', !shown.fill);
@@ -279,6 +402,7 @@ const applyStyle = (patch) => {
       // 펜·직선·글상자에는 채우기가 없다
       if ('fill' in patch && !['rect', 'ellipse'].includes(s.type)) delete next.fill;
       if ('width' in patch && s.type === 'text') { delete next.width; next.size = 12 + patch.width * 3; }
+      if ('head' in patch && s.type !== 'arrow') delete next.head;
       shapes.set(id, next);
     }
   });
@@ -291,6 +415,7 @@ fillNoneBtn.addEventListener('click', () => {
   applyStyle({ fill: hasFill ? null : fillInput.value });
 });
 widthSelect.addEventListener('change', () => applyStyle({ width: Number(widthSelect.value) }));
+headSelect.addEventListener('change', () => applyStyle({ head: headSelect.value }));
 
 toolbar.addEventListener('click', (e) => {
   const b = e.target.closest('button');
@@ -398,6 +523,43 @@ const shapeIdAt = (clientX, clientY) => {
   const el = document.elementFromPoint(clientX, clientY);
   return el && shapesLayer.contains(el) ? el.closest('[data-id]')?.dataset.id : null;
 };
+/** 화살표를 붙일 수 있는 도형 (화살표끼리는 붙이지 않음) */
+const attachableAt = (clientX, clientY) => {
+  const id = shapeIdAt(clientX, clientY);
+  if (id && ATTACHABLE.has(shapes.get(id)?.type)) return id;
+  // 채우기 없는 사각형·원·글상자는 안쪽을 눌러도 붙인다 (위에 있는 것부터)
+  const p = toWorld(clientX, clientY);
+  const ids = orderedIds();
+  for (let i = ids.length - 1; i >= 0; i--) {
+    const s = shapes.get(ids[i]);
+    if (!['rect', 'ellipse', 'text'].includes(s.type)) continue;
+    const b = boundsOf(s, ids[i]);
+    if (!b) continue;
+    const inside = s.type === 'ellipse'
+      ? ((p.x - b.x - b.w / 2) / (b.w / 2 || 1)) ** 2 + ((p.y - b.y - b.h / 2) / (b.h / 2 || 1)) ** 2 <= 1
+      : p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h;
+    if (inside) return ids[i];
+  }
+  return null;
+};
+/** 화살표가 붙을 도형 둘레에 점선 표시 */
+const attachLayer = svgEl('g', { class: 'attach-targets' });
+draftLayer.before(attachLayer);
+const showAttachTargets = (ids) => {
+  const els = [];
+  const pad = 5 / view.k;
+  for (const id of ids) {
+    const s = id && shapes.get(id);
+    const b = s && boundsOf(s, id);
+    if (!b) continue;
+    const w = (s.width || 0) / 2 + pad;
+    els.push(svgEl('rect', {
+      x: b.x - w, y: b.y - w, width: b.w + w * 2, height: b.h + w * 2, rx: 4 / view.k,
+      class: 'attach-box', 'stroke-width': 2 / view.k, 'stroke-dasharray': `${4 / view.k} ${3 / view.k}`,
+    }));
+  }
+  attachLayer.replaceChildren(...els);
+};
 
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0 && e.button !== 1) return;
@@ -444,6 +606,12 @@ canvas.addEventListener('pointerdown', (e) => {
     gesture = { kind: 'draw', shape: { type: 'pen', ...base, points: [[round(p.x), round(p.y)]] } };
   } else if (tool === 'line') {
     gesture = { kind: 'draw', start: p, shape: { type: 'line', ...base, points: [[p.x, p.y], [p.x, p.y]] } };
+  } else if (tool === 'arrow') {
+    // 도형 위에서 시작하면 그 도형에 붙는다
+    const from = attachableAt(e.clientX, e.clientY);
+    const shape = { type: 'arrow', ...base, head: style.head, points: [[p.x, p.y], [p.x, p.y]] };
+    if (from) shape.from = from;
+    gesture = { kind: 'draw', start: p, shape };
   } else if (tool === 'rect' || tool === 'ellipse') {
     gesture = { kind: 'draw', start: p, shape: { type: tool, ...base, fill: style.fill, x: p.x, y: p.y, w: 0, h: 0 } };
   }
@@ -463,6 +631,7 @@ canvas.addEventListener('pointermove', (e) => {
     // 옮기는 동안은 내 화면에서만 움직이고, 놓을 때 한 번에 저장한다
     for (const id of gesture.ids) nodes.get(id)?.g.setAttribute('transform', `translate(${gesture.dx} ${gesture.dy})`);
     selectionLayer.setAttribute('transform', `translate(${gesture.dx} ${gesture.dy})`);
+    followArrows(gesture);
   } else if (gesture.kind === 'erase') {
     for (const ev of e.getCoalescedEvents?.() ?? [e]) eraseAt(ev.clientX, ev.clientY);
   } else if (gesture.kind === 'draw') {
@@ -472,6 +641,21 @@ canvas.addEventListener('pointermove', (e) => {
         const q = toWorld(ev.clientX, ev.clientY);
         s.points.push([round(q.x), round(q.y)]);
       }
+    } else if (s.type === 'arrow') {
+      // 끝이 다른 도형 위에 있으면 그 도형에 붙인다 (표시: 도형 둘레에 점선)
+      const to = attachableAt(e.clientX, e.clientY);
+      if (to && to !== s.from) s.to = to; else delete s.to;
+      let { x, y } = p;
+      if (e.shiftKey && !s.to && !s.from) {
+        const dx = x - gesture.start.x;
+        const dy = y - gesture.start.y;
+        const a = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+        const len = Math.hypot(dx, dy);
+        x = gesture.start.x + Math.cos(a) * len;
+        y = gesture.start.y + Math.sin(a) * len;
+      }
+      s.points = [[gesture.start.x, gesture.start.y], [x, y]];
+      showAttachTargets([s.from, s.to]);
     } else if (s.type === 'line') {
       let { x, y } = p;
       if (e.shiftKey) { // 수평·수직·45도로 맞춤
@@ -508,7 +692,7 @@ const endGesture = () => {
   if (g.kind === 'move') {
     for (const id of g.ids) nodes.get(id)?.g.removeAttribute('transform');
     selectionLayer.removeAttribute('transform');
-    if (Math.abs(g.dx) < 0.5 && Math.abs(g.dy) < 0.5) return;
+    if (Math.abs(g.dx) < 0.5 && Math.abs(g.dy) < 0.5) { render(); return; }
     const dx = round(g.dx);
     const dy = round(g.dy);
     edit(() => {
@@ -526,8 +710,14 @@ const endGesture = () => {
   } else if (g.kind === 'draw') {
     const s = g.shape;
     clearDraft();
+    if (s.type === 'arrow') showAttachTargets([]);
     if (s.type === 'pen') {
       s.points = simplify(s.points, 0.6 / view.k);
+    } else if (s.type === 'arrow') {
+      const [[x1, y1], [x2, y2]] = s.points;
+      // 그냥 누른 것은 취소 (다른 도형에 붙였으면 짧아도 됨)
+      if (!s.to && Math.hypot(x2 - x1, y2 - y1) * view.k < 6) return;
+      s.points = s.points.map(([x, y]) => [round(x), round(y)]);
     } else if (s.type === 'line') {
       const [[x1, y1], [x2, y2]] = s.points;
       if (Math.hypot(x2 - x1, y2 - y1) * view.k < 3) return; // 그냥 누른 것
@@ -542,6 +732,30 @@ const endGesture = () => {
 };
 canvas.addEventListener('pointerup', endGesture);
 canvas.addEventListener('pointercancel', endGesture);
+
+/** 도형을 옮기는 동안 거기 붙은 화살표도 내 화면에서 따라 그린다 (저장은 놓을 때) */
+const shifted = (s, dx, dy) => {
+  const m = { ...s };
+  if (s.points) m.points = s.points.map(([x, y]) => [x + dx, y + dy]);
+  if (s.x !== undefined) { m.x = s.x + dx; m.y = s.y + dy; }
+  return m;
+};
+function followArrows(g) {
+  const moving = new Set(g.ids);
+  const lookup = (id) => {
+    const s = shapes.get(id);
+    return s && moving.has(id) ? shifted(s, g.dx, g.dy) : s;
+  };
+  for (const [id, s] of shapes.entries()) {
+    if (s.type !== 'arrow' || moving.has(id) || !(moving.has(s.from) || moving.has(s.to))) continue;
+    const n = nodes.get(id);
+    if (!n) continue;
+    const fresh = buildShapeNode(id, s, lookup);
+    n.g.replaceWith(fresh);
+    n.g = fresh;
+    n.json = ''; // 다음 render()에서 저장된 내용으로 다시 그림
+  }
+}
 
 // 지우개: 지나간 도형을 지운다. 한 번 긋는 동안 지운 것은 실행 취소 한 번에 되살아난다
 const eraseAt = (clientX, clientY) => {
@@ -626,7 +840,7 @@ textEditor.addEventListener('keydown', (e) => {
 textEditor.addEventListener('blur', commitText);
 
 // ---------- 단축키 ----------
-const TOOL_KEYS = { v: 'select', h: 'hand', p: 'pen', l: 'line', r: 'rect', o: 'ellipse', t: 'text', e: 'eraser' };
+const TOOL_KEYS = { v: 'select', h: 'hand', p: 'pen', l: 'line', a: 'arrow', r: 'rect', o: 'ellipse', t: 'text', e: 'eraser' };
 const typing = (el) => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
 document.addEventListener('keydown', (e) => {
   if (typing(document.activeElement) || document.querySelector('dialog[open]')) return;
@@ -684,8 +898,9 @@ applyView();
 new ResizeObserver(() => presence?.renderPointers()).observe(canvas);
 
 // ---------- SVG 만들기 (내보내기·버전 미리보기) ----------
-/** 도형 목록으로 독립된 SVG 문서를 만든다. 크기는 그림에 맞춤 */
+/** 도형 목록으로 독립된 SVG 문서를 만든다. 크기는 그림에 맞춤. list.lookup: 화살표가 붙은 도형 찾기 */
 const buildSvg = (list, { background = '#ffffff' } = {}) => {
+  const lookup = list.lookup ?? shapeLookup;
   // 경계 상자는 화면 밖 임시 SVG에 그려서 잰다
   const probe = svgEl('svg', { width: 0, height: 0, style: 'position:absolute;left:-9999px;top:0' });
   const g = svgEl('g');
@@ -693,7 +908,7 @@ const buildSvg = (list, { background = '#ffffff' } = {}) => {
   document.body.append(probe);
   let box = null;
   for (const s of list) {
-    const el = drawShape(s);
+    const el = drawShape(s, lookup);
     g.append(el);
     const b = el.getBBox();
     const pad = (s.width || 0) / 2;
@@ -707,7 +922,7 @@ const buildSvg = (list, { background = '#ffffff' } = {}) => {
   const h = Math.ceil(y2 - y1 + margin * 2);
   const svg = svgEl('svg', { xmlns: SVG_NS, width: w, height: h, viewBox: `${x1 - margin} ${y1 - margin} ${w} ${h}` });
   if (background) svg.append(svgEl('rect', { x: x1 - margin, y: y1 - margin, width: w, height: h, fill: background }));
-  for (const s of list) svg.append(drawShape(s));
+  for (const s of list) svg.append(drawShape(s, lookup));
   return { svg, width: w, height: h };
 };
 const shapeList = (ymap, yarr) => {
@@ -715,6 +930,7 @@ const shapeList = (ymap, yarr) => {
   const list = [];
   for (const id of yarr.toArray()) if (ymap.has(id) && !seen.has(id)) { seen.add(id); list.push(ymap.get(id)); }
   for (const [id, s] of ymap.entries()) if (!seen.has(id)) list.push(s);
+  list.lookup = (id) => ymap.get(id);
   return list;
 };
 
