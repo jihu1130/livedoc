@@ -16,6 +16,7 @@ import { connect, SAME_ACCOUNT } from './common/sync.js';
 import { setupShare } from './common/share.js';
 import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
 import { setupVersions, replaceText, replaceMap, replaceArray } from './common/versions.js';
+import { setupDrawGuide } from './draw/guide.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const LOCAL = 'local-edit'; // 내 편집 transaction 표시 (실행 취소 대상)
@@ -1238,6 +1239,9 @@ shapes.observe(touchRecent);
 
 // ---------- 접속자 (포인터는 그림 좌표로 공유: 확대·이동이 달라도 같은 자리에 보임) ----------
 presence = await setupPresence({ doc, awareness, origin: () => canvas, toast, toDoc: toWorld, toClient });
+
+// ---------- 사용법 ----------
+setupDrawGuide({ button: document.getElementById('guide') });
 
 // ---------- 서버 연결 ----------
 let firstSync = true;

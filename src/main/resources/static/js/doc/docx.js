@@ -2,7 +2,9 @@
 //
 // docx 라이브러리는 내보낼 때만 불러온다.
 // 지원: 글꼴·크기·굵게·기울임·밑줄·취소선·위/아래 첨자·글자색·배경색·링크,
-//       제목(H1~H3), 번호/글머리 목록·체크리스트, 들여쓰기, 정렬, 인용, 코드, 이미지, 표, 쪽 나눔
+//       제목(H1~H3), 번호/글머리 목록·체크리스트, 들여쓰기, 정렬, 인용, 코드, 이미지, 표, 쪽 나눔, 머리글·바닥글·쪽 번호
+
+import { normalizeSetup, isEmptySetup } from './headers.js';
 
 const DOCX_URL = 'https://esm.sh/docx@9.5.1';
 const TWIP_PER_MM = 56.7;
@@ -70,11 +72,12 @@ const toLines = (delta) => {
 };
 
 /** 내보내기: Quill 내용과 제목으로 .docx Blob 만들기 */
-export const buildDocx = async (delta, title) => {
+export const buildDocx = async (delta, title, pageSetup = {}) => {
   const d = await import(DOCX_URL);
   const {
     Document, Packer, Paragraph, TextRun, ExternalHyperlink, ImageRun, PageBreak,
     Table, TableRow, TableCell, WidthType, HeadingLevel, AlignmentType, LevelFormat, BorderStyle, ShadingType,
+    Header, Footer, PageNumber, TabStopType, Tab,
   } = d;
 
   const images = new Map();
@@ -198,6 +201,33 @@ export const buildDocx = async (delta, title) => {
     style: { paragraph: { indent: { left: 720 * (level + 1), hanging: 360 } } },
   }));
 
+  // 머리글·바닥글: 글은 왼쪽, 쪽 번호는 탭으로 가운데·오른쪽 (본문 폭 160mm)
+  const hf = normalizeSetup(pageSetup);
+  const headersOf = () => {
+    if (isEmptySetup(hf)) return {};
+    const small = { size: 18, color: '6B7280' }; // 9pt
+    const width = Math.round(160 * TWIP_PER_MM);
+    const header = new Header({ children: [new Paragraph({ children: [new TextRun({ text: hf.header, ...small })] })] });
+    const footRuns = [new TextRun({ text: hf.footer, ...small })];
+    if (hf.pageNumber !== 'none') {
+      footRuns.push(new TextRun({ children: hf.pageNumber === 'center' ? [new Tab()] : [new Tab(), new Tab()], ...small }));
+      footRuns.push(new TextRun({ children: [PageNumber.CURRENT], ...small }));
+    }
+    const footer = new Footer({
+      children: [new Paragraph({
+        tabStops: [{ type: TabStopType.CENTER, position: Math.round(width / 2) }, { type: TabStopType.RIGHT, position: width }],
+        children: footRuns,
+      })],
+    });
+    const empty = () => new Paragraph('');
+    const out = { headers: { default: header }, footers: { default: footer } };
+    if (hf.skipFirst) {
+      out.headers.first = new Header({ children: [empty()] });
+      out.footers.first = new Footer({ children: [empty()] });
+    }
+    return out;
+  };
+
   const doc = new Document({
     title: title || '',
     creator: 'LiveDoc',
@@ -211,7 +241,9 @@ export const buildDocx = async (delta, title) => {
       ],
     },
     sections: [{
+      ...headersOf(),
       properties: {
+        titlePage: !!hf.skipFirst && !isEmptySetup(hf),
         page: {
           size: { width: Math.round(210 * TWIP_PER_MM), height: Math.round(297 * TWIP_PER_MM) },
           margin: { top: 1417, right: 1417, bottom: 1417, left: 1417 }, // 25mm

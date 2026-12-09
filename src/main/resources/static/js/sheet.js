@@ -5,6 +5,7 @@
 // - styles (Y.Map): "행,열" → { bold, italic, align, color, fill, border, fmt }
 // - cols   (Y.Map): 열 번호 → 너비(px)
 // - merges (Y.Map): 병합 왼쪽 위 "행,열" → { rs, cs } (행·열 개수)
+// - extras (Y.Map): 필터·조건부 서식·차트 (sheet/tools.js 참고)
 // - title  (Y.Text): 제목
 // 시트 여러 장: 첫 시트(id 'main')는 위 이름 그대로, 다른 시트는 이름 뒤에 ":시트id" (cells:ab12 …)
 // - sheetOrder (Y.Array): 시트 id 순서 (비어 있으면 첫 시트 하나뿐)
@@ -18,7 +19,9 @@ import { connect, SAME_ACCOUNT } from './common/sync.js';
 import { setupShare } from './common/share.js';
 import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
 import { buildCsv, buildXlsx } from './sheet/export.js';
-import { setupGuide } from './sheet/guide.js';
+import { setupSheetGuide } from './sheet/guide.js';
+import { setupSheetTools } from './sheet/tools.js';
+import { ruleStyleAt } from './sheet/data.js';
 import { setupVersions, replaceText, replaceMap, replaceArray } from './common/versions.js';
 import {
   colName, cellName, evaluateFormula, literalValue, formatValue, formatCell, isError, CellError, shiftRefs, renameSheetRefs,
@@ -37,7 +40,7 @@ const doc = new Y.Doc();
 const MAIN = 'main';
 const sheetOrder = doc.getArray('sheetOrder');
 const sheetNames = doc.getMap('sheetNames');
-const MAP_NAMES = ['cells', 'styles', 'cols', 'merges'];
+const MAP_NAMES = ['cells', 'styles', 'cols', 'merges', 'extras'];
 /** 시트 하나의 Y.Map 네 개 */
 const sheetMaps = (id, d = doc) => Object.fromEntries(MAP_NAMES.map((n) => [n, d.getMap(id === MAIN ? n : `${n}:${id}`)]));
 /** 시트 id 순서 (같은 id가 겹쳐 들어가도 한 번만) */
@@ -53,12 +56,13 @@ let cells;
 let styles;
 let cols;
 let merges;
-({ cells, styles, cols, merges } = sheetMaps(MAIN));
+let extras;
+({ cells, styles, cols, merges, extras } = sheetMaps(MAIN));
 const awareness = new Awareness(doc);
 // captureTimeout 0: 빠르게 이어서 해도 동작마다 따로 실행 취소
 // SAME_ACCOUNT: 같은 계정의 다른 창에서 한 편집도 이 창에서 되돌릴 수 있다
 // 다른 시트의 Map은 처음 볼 때 범위에 더한다 (watchSheet)
-const undoManager = new Y.UndoManager([sheetOrder, sheetNames, cells, styles, cols, merges], { trackedOrigins: new Set([LOCAL, SAME_ACCOUNT]), captureTimeout: 0 });
+const undoManager = new Y.UndoManager([sheetOrder, sheetNames, cells, styles, cols, merges, extras], { trackedOrigins: new Set([LOCAL, SAME_ACCOUNT]), captureTimeout: 0 });
 
 const key = (r, c) => `${r},${c}`;
 
@@ -185,8 +189,12 @@ const rewriteFormulas = (fn) => {
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 let shownKeys = new Set(); // 지난번에 내용·서식이 있던 칸 (지워진 칸을 비우기 위해)
+let tools = null; // 정렬·필터·조건부 서식·차트 (아래에서 만든다)
+let shownValues = new Map(); // 지금 시트의 계산 값 (정렬·필터·차트가 쓴다)
 const renderCells = () => {
   const values = computeAll();
+  shownValues = values;
+  const rules = extras.get('rules');
   const keys = new Set([...cells.keys(), ...styles.keys()]);
   for (const k of new Set([...keys, ...shownKeys])) {
     const [r, c] = k.split(',').map(Number);
@@ -194,11 +202,13 @@ const renderCells = () => {
     if (!td) continue;
     const v = values.get(k) ?? null;
     const st = styles.get(k) ?? {};
-    paintCell(td, v, st);
+    const rs = rules && ruleStyleAt(rules, r, c, v);
+    paintCell(td, v, rs ? { ...st, fill: rs.fill, color: rs.color } : st);
     td.title = isError(v) ? errorHint(v.code) : '';
   }
   shownKeys = keys;
   updateToolbar();
+  tools?.render();
 };
 /** 셀 하나에 값과 서식 입히기 (편집 화면·버전 미리보기 공통) */
 const paintCell = (td, v, st) => {
@@ -294,13 +304,19 @@ const activeRange = () => {
 const clamp = (v, max) => Math.max(0, Math.min(max - 1, v));
 
 /** 셀 범위의 표 안 위치 (표 왼쪽 위 기준 px). 병합으로 숨은 칸도 있으니 머리글 위치로 잰다 */
+const rowShown = (r) => !tbody.rows[r].hidden;
 const boxOf = ({ r1, c1, r2, c2 }) => {
   const left = colHeads[c1].offsetLeft;
-  const top = rowHeads[r1].offsetTop;
+  // 필터로 숨은 행은 높이가 없다: 범위 안에서 보이는 첫 행·끝 행으로 잰다
+  let a = r1;
+  let b = r2;
+  while (a < r2 && !rowShown(a)) a++;
+  while (b > a && !rowShown(b)) b--;
+  const top = rowShown(a) ? rowHeads[a].offsetTop : (rowHeads.slice(a).find((th, i) => rowShown(a + i))?.offsetTop ?? table.offsetHeight);
   return {
     left, top,
     width: colHeads[c2].offsetLeft + colHeads[c2].offsetWidth - left,
-    height: rowHeads[r2].offsetTop + rowHeads[r2].offsetHeight - top,
+    height: rowShown(b) ? rowHeads[b].offsetTop + rowHeads[b].offsetHeight - top : 0,
   };
 };
 const placeBox = (el, box) => {
@@ -493,7 +509,9 @@ editor.addEventListener('input', () => {
 /** 한 칸 이동. 병합된 칸에서는 병합 바깥으로 넘어간다 */
 const step = (dr, dc) => {
   const ar = activeRange();
-  const r = dr > 0 ? ar.r2 + 1 : dr < 0 ? ar.r1 - 1 : active.r;
+  let r = dr > 0 ? ar.r2 + 1 : dr < 0 ? ar.r1 - 1 : active.r;
+  while (dr && r >= 0 && r < ROWS && !rowShown(r)) r += dr; // 필터로 숨은 행은 건너뛴다
+  if (r < 0 || r >= ROWS) r = active.r;
   const c = dc > 0 ? ar.c2 + 1 : dc < 0 ? ar.c1 - 1 : active.c;
   select(r, c);
 };
@@ -768,9 +786,11 @@ const COLORS = [
   '#0891b2', '#2563eb', '#7c3aed', '#db2777', '#fee2e2', '#ffedd5', '#fef9c3', '#dcfce7',
   '#cffafe', '#dbeafe', '#ede9fe', '#fce7f3', '#fecaca', '#fde68a', '#bbf7d0', '#bfdbfe',
 ];
+const dialog = document.getElementById('sheet-dialog');
 const closePops = () => {
   palette.hidden = true;
   menu.hidden = true;
+  dialog.hidden = true;
 };
 const openPop = (el, x, y) => {
   closePops();
@@ -806,10 +826,38 @@ const openPalette = (btn, prop) => {
 };
 for (const pop of [palette, menu]) pop.addEventListener('mousedown', (e) => e.preventDefault());
 document.addEventListener('mousedown', (e) => {
-  if (!palette.contains(e.target) && !menu.contains(e.target) && !e.target.closest('[data-pop], #rowcol')) closePops();
+  if (!palette.contains(e.target) && !menu.contains(e.target) && !dialog.contains(e.target)
+    && !e.target.closest('[data-pop], #rowcol, #data-menu, #cond, .filter-btn')) closePops();
 });
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePops(); });
 wrap.addEventListener('scroll', closePops);
+
+// ---------- 정렬·필터, 조건부 서식, 차트 ----------
+tools = setupSheetTools({
+  ROWS, COLS, key,
+  maps: () => ({ cells, styles, merges, extras }),
+  values: () => shownValues,
+  writeCells,
+  range,
+  active: () => active,
+  setSelection: (r1, c1, r2, c2) => {
+    active = { r: r1, c: c1 };
+    extent = { r: r2, c: c2 };
+    renderSelection();
+  },
+  canEdit: () => role.canEdit(),
+  boxOf,
+  placeBox,
+  wrap,
+  rowEls: (r) => tbody.rows[r],
+  menu,
+  dialog,
+  openPop,
+  closePops,
+  toast,
+  focusGrid,
+  relayout: () => { renderSelection(); renderRemoteSelections(); },
+});
 
 // ---------- 셀 병합 ----------
 const toggleMerge = () => {
@@ -935,6 +983,7 @@ const shiftGrid = (axis, at, count) => {
     syncMap(cells, nextCells.filter(inGrid));
     syncMap(styles, nextStyles.filter(inGrid));
     syncMap(merges, nextMerges);
+    tools.shiftExtras(axis, at, count);
     if (axis === 'col') {
       const nextCols = [];
       for (const [k, w] of cols.entries()) {
@@ -1039,6 +1088,17 @@ toolbar.addEventListener('click', (e) => {
   if (btn.id === 'rowcol') {
     const rect = btn.getBoundingClientRect();
     openRowColMenu(rect.left, rect.bottom + 4);
+    return;
+  }
+  if (btn.id === 'data-menu' || btn.id === 'cond') {
+    const rect = btn.getBoundingClientRect();
+    if (btn.id === 'data-menu') tools.openDataMenu(rect.left, rect.bottom + 4);
+    else tools.openRulesDialog(rect.left, rect.bottom + 4);
+    return;
+  }
+  if (btn.id === 'chart') {
+    tools.insertChart();
+    focusGrid();
     return;
   }
   if (btn.dataset.style) toggleStyle(btn.dataset.style);
@@ -1204,6 +1264,7 @@ const watchSheet = (id) => {
     if (!editing && document.activeElement !== formulaInput) formulaInput.value = rawOf(active.r, active.c);
   });
   m.styles.observe(mine(renderCells));
+  m.extras.observe(mine(renderCells));
   m.merges.observe(mine(() => {
     renderMerges();
     // 선택 칸이 새 병합에 가려졌으면 병합 왼쪽 위로
@@ -1237,7 +1298,7 @@ const switchSheet = (id) => {
   lastSel.set(currentSheet, { active, extent, x: wrap.scrollLeft, y: wrap.scrollTop });
   watchSheet(id);
   currentSheet = id;
-  ({ cells, styles, cols, merges } = watched.get(id));
+  ({ cells, styles, cols, merges, extras } = watched.get(id));
   const back = lastSel.get(id);
   active = back?.active ?? { r: 0, c: 0 };
   extent = back?.extent ?? { ...active };
@@ -1303,7 +1364,7 @@ const duplicateSheet = (id) => {
   const from = sheetMaps(id);
   const to = sheetMaps(nid);
   writeCells(() => {
-    for (const n of MAP_NAMES) for (const [k, v] of from[n].entries()) to[n].set(k, v && typeof v === 'object' ? { ...v } : v);
+    for (const n of MAP_NAMES) for (const [k, v] of from[n].entries()) to[n].set(k, v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v);
     const ids = sheetIds();
     ids.splice(ids.indexOf(id) + 1, 0, nid);
     let name = `${sheetNameOf(id)} 사본`;
@@ -1488,7 +1549,7 @@ undoManager.on('stack-item-popped', (e) => {
 });
 
 // ---------- 사용법 ----------
-setupGuide({ button: document.getElementById('guide'), canEdit: () => role.canEdit(), makePractice });
+setupSheetGuide({ button: document.getElementById('guide'), canEdit: () => role.canEdit(), makePractice });
 
 // ---------- 접속자 ----------
 // 마우스 위치는 표 기준 (표 안 스크롤 위치가 달라도 같은 셀 위에 보이도록)

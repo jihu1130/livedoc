@@ -1,0 +1,191 @@
+package io.github.jihu1130.livedoc.api;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+
+import java.util.Base64;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 문서 권한: 누가 문서를 열고, 고치고, 공유 설정을 바꿀 수 있는지.
+ * 실제 서버를 띄우고(메모리 DB) 여러 '브라우저'로 API를 불러 확인한다.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class DocAccessApiTest {
+
+    @LocalServerPort
+    int port;
+
+    TestBrowser browser() {
+        return new TestBrowser(port);
+    }
+
+    /** 1×1 PNG */
+    static final byte[] PNG = Base64.getDecoder().decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+
+    @Test
+    void 손님이_만든_문서는_누구나_편집하고_처음_가져간_회원이_소유자가_된다() {
+        TestBrowser guest = browser();
+        String room = guest.createDoc("DOC");
+        assertEquals("EDITOR", guest.roleIn(room));
+        assertEquals("true", guest.get("/api/docs/" + room + "/access").field("ownerless"));
+
+        TestBrowser alice = browser();
+        alice.signup();
+        TestBrowser bob = browser();
+        bob.signup();
+        assertEquals("EDITOR", alice.roleIn(room));
+
+        // 로그인하지 않으면 가져올 수 없다
+        assertEquals(401, guest.post("/api/docs/" + room + "/claim", null).status());
+        assertEquals(204, alice.post("/api/docs/" + room + "/claim", null).status());
+        assertEquals("OWNER", alice.roleIn(room));
+        // 이미 소유자가 있으면 다른 사람은 못 가져간다
+        assertEquals(409, bob.post("/api/docs/" + room + "/claim", null).status());
+        // 가져가도 링크 권한(누구나 편집)은 그대로
+        assertEquals("EDITOR", bob.roleIn(room));
+        assertEquals("EDITOR", guest.roleIn(room));
+    }
+
+    @Test
+    void 링크_권한에_따라_다른_사람의_권한이_정해진다() {
+        TestBrowser owner = browser();
+        owner.signup();
+        String room = owner.createDoc("SHEET");
+        assertEquals("OWNER", owner.roleIn(room));
+        assertEquals("SHEET", owner.get("/api/docs/" + room + "/access").field("type"));
+
+        TestBrowser stranger = browser();
+        stranger.signup();
+        TestBrowser guest = browser();
+        assertEquals("EDITOR", stranger.roleIn(room)); // 기본: 링크가 있으면 누구나 편집
+
+        assertEquals(204, owner.put("/api/docs/" + room + "/sharing/link", "{\"linkAccess\":\"VIEW\"}").status());
+        assertEquals("VIEWER", stranger.roleIn(room));
+        assertEquals("VIEWER", guest.roleIn(room));
+
+        assertEquals(204, owner.put("/api/docs/" + room + "/sharing/link", "{\"linkAccess\":\"NONE\"}").status());
+        assertNull(stranger.roleIn(room));
+        assertNull(guest.roleIn(room));
+        assertEquals("OWNER", owner.roleIn(room));
+    }
+
+    @Test
+    void 등록한_회원은_링크_권한보다_강한_권한을_받는다() {
+        TestBrowser owner = browser();
+        owner.signup();
+        String room = owner.createDoc("DOC");
+        owner.put("/api/docs/" + room + "/sharing/link", "{\"linkAccess\":\"NONE\"}");
+
+        TestBrowser member = browser();
+        String memberName = member.signup();
+        assertNull(member.roleIn(room));
+
+        assertEquals(200, owner.put("/api/docs/" + room + "/sharing/members",
+                "{\"username\":\"" + memberName + "\",\"role\":\"VIEWER\"}").status());
+        assertEquals("VIEWER", member.roleIn(room));
+        owner.put("/api/docs/" + room + "/sharing/members", "{\"username\":\"" + memberName + "\",\"role\":\"EDITOR\"}");
+        assertEquals("EDITOR", member.roleIn(room));
+
+        // 링크가 '누구나 편집'이면 보기 전용으로 등록해도 편집할 수 있다 (더 강한 쪽)
+        owner.put("/api/docs/" + room + "/sharing/members", "{\"username\":\"" + memberName + "\",\"role\":\"VIEWER\"}");
+        owner.put("/api/docs/" + room + "/sharing/link", "{\"linkAccess\":\"EDIT\"}");
+        assertEquals("EDITOR", member.roleIn(room));
+
+        assertEquals(204, owner.delete("/api/docs/" + room + "/sharing/members/" + memberName).status());
+        owner.put("/api/docs/" + room + "/sharing/link", "{\"linkAccess\":\"NONE\"}");
+        assertNull(member.roleIn(room));
+
+        // 없는 아이디는 등록할 수 없다
+        assertEquals(400, owner.put("/api/docs/" + room + "/sharing/members",
+                "{\"username\":\"nobody999\",\"role\":\"EDITOR\"}").status());
+    }
+
+    @Test
+    void 공유_설정은_소유자만_바꿀_수_있다() {
+        TestBrowser owner = browser();
+        owner.signup();
+        String room = owner.createDoc("DOC");
+        TestBrowser editor = browser();
+        editor.signup();
+        TestBrowser guest = browser();
+
+        assertEquals(403, editor.put("/api/docs/" + room + "/sharing/link", "{\"linkAccess\":\"NONE\"}").status());
+        assertEquals(401, guest.put("/api/docs/" + room + "/sharing/link", "{\"linkAccess\":\"NONE\"}").status());
+        assertEquals(403, editor.get("/api/docs/" + room + "/sharing").status());
+        assertEquals(403, editor.delete("/api/docs/" + room).status());
+        assertEquals("EDITOR", editor.roleIn(room)); // 바뀌지 않음
+    }
+
+    @Test
+    void 소유권을_넘기면_이전_소유자는_편집자로_남는다() {
+        TestBrowser alice = browser();
+        alice.signup();
+        String room = alice.createDoc("DRAW");
+        TestBrowser bob = browser();
+        String bobName = bob.signup();
+        alice.put("/api/docs/" + room + "/sharing/link", "{\"linkAccess\":\"NONE\"}");
+
+        assertEquals(200, alice.put("/api/docs/" + room + "/owner", "{\"username\":\"" + bobName + "\"}").status());
+        assertEquals("OWNER", bob.roleIn(room));
+        assertEquals("EDITOR", alice.roleIn(room));
+        // 이제 alice는 공유 설정을 못 바꾼다
+        assertEquals(403, alice.put("/api/docs/" + room + "/sharing/link", "{\"linkAccess\":\"EDIT\"}").status());
+    }
+
+    @Test
+    void 소유자가_지운_문서는_없는_문서가_된다() {
+        TestBrowser owner = browser();
+        owner.signup();
+        String room = owner.createDoc("DOC");
+        assertEquals("true", owner.get("/api/docs/" + room + "/exists").field("exists"));
+        assertEquals(204, owner.delete("/api/docs/" + room).status());
+        assertEquals("false", owner.get("/api/docs/" + room + "/exists").field("exists"));
+        assertNull(owner.roleIn(room));
+    }
+
+    @Test
+    void 이미지는_편집_권한이_있어야_올리고_문서를_열_수_있어야_본다() {
+        TestBrowser owner = browser();
+        owner.signup();
+        String room = owner.createDoc("DOC");
+        owner.put("/api/docs/" + room + "/sharing/link", "{\"linkAccess\":\"VIEW\"}");
+
+        TestBrowser.Response up = owner.sendBytes("/api/docs/" + room + "/images", "image/png", PNG);
+        assertEquals(201, up.status());
+        String url = up.field("url");
+
+        TestBrowser viewer = browser();
+        assertEquals(403, viewer.sendBytes("/api/docs/" + room + "/images", "image/png", PNG).status());
+        assertEquals(200, viewer.get(url).status()); // 볼 수는 있다
+        // 이미지가 아닌 파일은 거절
+        assertEquals(400, owner.sendBytes("/api/docs/" + room + "/images", "text/html", "<b>x</b>".getBytes()).status());
+
+        owner.put("/api/docs/" + room + "/sharing/link", "{\"linkAccess\":\"NONE\"}");
+        assertEquals(403, viewer.get(url).status());
+    }
+
+    @Test
+    void 가입_규칙과_로그인() {
+        TestBrowser b = browser();
+        assertEquals(400, b.post("/api/auth/signup", "{\"username\":\"ab\",\"password\":\"password123\"}").status());
+        assertEquals(400, b.post("/api/auth/signup", "{\"username\":\"validname\",\"password\":\"short\"}").status());
+        String name = b.signup();
+        // 같은 아이디로 다시 가입, 틀린 비밀번호로 로그인 → 4xx
+        assertClientError(b.post("/api/auth/signup", "{\"username\":\"" + name + "\",\"password\":\"password123\"}").status());
+
+        TestBrowser other = browser();
+        assertClientError(other.post("/api/auth/login", "{\"username\":\"" + name + "\",\"password\":\"wrongpass1\"}").status());
+        assertEquals(200, other.post("/api/auth/login", "{\"username\":\"" + name + "\",\"password\":\"password123\"}").status());
+        assertEquals(name, other.get("/api/auth/me").field("username"));
+    }
+
+    static void assertClientError(int status) {
+        assertTrue(status >= 400 && status < 500, "4xx가 아니라 " + status);
+    }
+}

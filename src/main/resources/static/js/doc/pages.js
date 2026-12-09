@@ -42,8 +42,9 @@ export const registerPageBreak = (Quill) => {
 /**
  * 쪽 나누기 시작.
  * canEdit(): 편집 권한 (새 쪽 만들기 버튼)
+ * decorate(sheet, i): 용지 i(0부터)에 머리글·바닥글 그리기
  */
-export const setupPages = (quill, { canEdit }) => {
+export const setupPages = (quill, { canEdit, decorate = () => {}, toast = () => {}, separateUndo = () => {} }) => {
   const root = quill.root; // .ql-editor
   const container = quill.container; // .ql-container
   const sheetLayer = document.createElement('div');
@@ -103,6 +104,7 @@ export const setupPages = (quill, { canEdit }) => {
       sheet.style.top = `${i * STEP}px`;
       sheet.style.height = `${PAGE_H}px`;
       sheet.querySelector('.page-no').textContent = `${i + 1} / ${pageCount}`;
+      decorate(sheet, i);
     });
   };
 
@@ -191,5 +193,98 @@ export const setupPages = (quill, { canEdit }) => {
     }
   };
 
-  return { insertPageBreak, addPageAtEnd, layout: schedule, print };
+  // ---------- 쪽 오른쪽 클릭 메뉴 (쪽 삭제 등) ----------
+  /** 쪽 p(0부터)에 들어 있는 내용의 Quill 범위 { index, length } (그 쪽을 끝내는 쪽 나눔 포함) */
+  const pageRange = (p) => {
+    const blocks = [...root.children];
+    const pageOf = (el) => Math.floor(el.offsetTop / STEP);
+    const first = blocks.findIndex((el) => pageOf(el) === p);
+    if (first < 0) return null;
+    const next = blocks.findIndex((el, i) => i > first && pageOf(el) > p);
+    const indexOf = (el) => quill.getIndex(quill.constructor.find(el));
+    let start = indexOf(blocks[first]);
+    let end = next < 0 ? quill.getLength() - 1 : indexOf(blocks[next]);
+    // 마지막 쪽이면 앞 쪽을 끝내던 쪽 나눔도 지워서 빈 쪽이 남지 않게
+    if (next < 0 && first > 0 && blocks[first - 1].classList.contains('ql-page-break')) start = indexOf(blocks[first - 1]);
+    return { index: start, length: Math.max(0, end - start) };
+  };
+
+  const deletePage = (p) => {
+    if (!canEdit()) return;
+    layout();
+    if (pageCount <= 1) {
+      toast('쪽이 하나뿐이라 지울 수 없습니다. 내용을 지우려면 Ctrl+A 뒤 Delete를 누르세요.');
+      return;
+    }
+    const rg = pageRange(p);
+    if (!rg || !rg.length) return;
+    const text = quill.getText(rg.index, rg.length).replace(/\s/g, '');
+    const hasEmbed = quill.getContents(rg.index, rg.length).ops.some((op) => typeof op.insert === 'object' && !op.insert.pagebreak);
+    if ((text || hasEmbed) && !confirm(`${p + 1}쪽을 지울까요? 이 쪽의 내용도 함께 지워집니다. (Ctrl+Z로 되돌릴 수 있습니다)`)) return;
+    separateUndo(); // 쪽 삭제는 앞뒤 입력과 섞이지 않는 실행 취소 한 단계
+    quill.deleteText(rg.index, rg.length, 'user');
+    separateUndo();
+    quill.focus(); // 바로 Ctrl+Z로 되돌릴 수 있게
+    quill.setSelection(Math.min(rg.index, quill.getLength() - 1), 0, 'user');
+    toast(`${p + 1}쪽을 지웠습니다.`);
+  };
+
+  const menu = document.createElement('div');
+  menu.className = 'page-menu';
+  menu.setAttribute('role', 'menu');
+  menu.hidden = true;
+  document.body.append(menu);
+  const closeMenu = () => { menu.hidden = true; };
+  const openMenu = (p, x, y, index) => {
+    const items = [
+      [`${p + 1}쪽 삭제`, () => deletePage(p), pageCount <= 1, 'danger'],
+      null,
+      ['여기서 쪽 나누기', () => insertPageBreak(index)],
+      ['맨 끝에 새 쪽', addPageAtEnd],
+    ];
+    menu.replaceChildren();
+    for (const item of items) {
+      if (!item) { menu.append(document.createElement('hr')); continue; }
+      const [label, run, disabled, cls] = item;
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label });
+      b.setAttribute('role', 'menuitem');
+      if (cls) b.className = cls;
+      b.disabled = !canEdit() || !!disabled;
+      b.addEventListener('click', () => { closeMenu(); run(); });
+      menu.append(b);
+    }
+    const hint = Object.assign(document.createElement('div'), { className: 'page-menu-hint', textContent: 'Shift+오른쪽 클릭: 브라우저 메뉴(복사·붙여넣기)' });
+    menu.append(hint);
+    menu.hidden = false;
+    openedAt = Date.now();
+    menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - menu.offsetWidth - 8))}px`;
+    menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - menu.offsetHeight - 8))}px`;
+  };
+  // 글을 골라 둔 상태나 Shift를 누른 채면 브라우저 기본 메뉴(복사·붙여넣기)
+  container.addEventListener('contextmenu', (e) => {
+    if (!document.body.classList.contains('paged') || e.shiftKey || !canEdit()) return;
+    const sel = quill.getSelection();
+    if (sel?.length) return;
+    const y = e.clientY - root.getBoundingClientRect().top;
+    const p = Math.floor(y / STEP);
+    if (y < 0 || p >= pageCount || y - p * STEP > PAGE_H) return; // 용지 사이 틈
+    e.preventDefault();
+    // 누른 자리에 커서를 두고 메뉴 열기
+    const pos = document.caretPositionFromPoint?.(e.clientX, e.clientY);
+    const range = pos ? null : document.caretRangeFromPoint?.(e.clientX, e.clientY);
+    const node = pos?.offsetNode ?? range?.startContainer;
+    const offset = pos?.offset ?? range?.startOffset ?? 0;
+    const blot = node && quill.constructor.find(node, true);
+    let index = blot && root.contains(node) ? quill.getIndex(blot) + (node.nodeType === 3 ? offset : 0) : null;
+    if (index !== null) quill.setSelection(index, 0, 'silent'); // 'silent': 커서 때문에 화면이 움직여 메뉴가 닫히지 않게
+    else index = quill.getSelection(true)?.index ?? 0;
+    openMenu(p, e.clientX, e.clientY, index);
+  });
+  document.addEventListener('mousedown', (e) => { if (!menu.contains(e.target)) closeMenu(); });
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+  let openedAt = 0;
+  window.addEventListener('scroll', () => { if (Date.now() - openedAt > 200) closeMenu(); }, true);
+  menu.addEventListener('mousedown', (e) => e.preventDefault());
+
+  return { insertPageBreak, addPageAtEnd, layout: schedule, print, deletePage };
 };

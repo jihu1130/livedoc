@@ -10,8 +10,10 @@ import { connect, SAME_ACCOUNT } from './common/sync.js';
 import { setupShare } from './common/share.js';
 import { registerPageBreak, setupPages } from './doc/pages.js';
 import { setupImageTools } from './doc/images.js';
+import { setupHeaders } from './doc/headers.js';
+import { setupDocGuide } from './doc/guide.js';
 import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
-import { setupVersions, replaceText } from './common/versions.js';
+import { setupVersions, replaceText, replaceMap } from './common/versions.js';
 
 Quill.register('modules/cursors', QuillCursors);
 registerPageBreak(Quill);
@@ -51,6 +53,7 @@ const pickerCss = [
 document.head.append(Object.assign(document.createElement('style'), { textContent: pickerCss }));
 
 const PAGE_ICON = '<svg viewBox="0 0 18 18"><path class="ql-stroke" d="M4 2.5h10v4.5H4zM4 11h10v4.5H4z"/><path class="ql-stroke" stroke-dasharray="1.5 1.5" d="M2 9h14"/></svg>';
+const HF_ICON = '<svg viewBox="0 0 18 18"><rect class="ql-stroke" x="3.5" y="1.5" width="11" height="15" rx="1"/><path class="ql-stroke" d="M5.5 4.5h7M5.5 13.5h7"/><path class="ql-stroke" stroke-dasharray="1 1.5" d="M5.5 7.5h7M5.5 10h7"/></svg>';
 const TABLE_ICON = '<svg viewBox="0 0 18 18"><rect class="ql-stroke" x="2.5" y="3" width="13" height="12" rx="1"/><path class="ql-stroke" d="M2.5 7h13M2.5 11h13M7 3v12M11.5 3v12"/></svg>';
 
 const { roomId, access, initialTitle } = await openDocument('DOC');
@@ -70,13 +73,14 @@ const quill = new Quill('#editor', {
         [{ color: [] }, { background: [] }],
         [{ list: 'ordered' }, { list: 'bullet' }, { list: 'check' }, { indent: '-1' }, { indent: '+1' }],
         [{ align: [] }],
-        ['blockquote', 'code-block', 'link', 'image', 'table', 'pagebreak'],
+        ['blockquote', 'code-block', 'link', 'image', 'table', 'pagebreak', 'headerfooter'],
         ['clean'],
       ],
       handlers: {
         image: () => imageInput.click(),
         table: () => insertTable(),
         pagebreak: () => pages.insertPageBreak(),
+        headerfooter: () => headers?.open(),
       },
     },
     history: { userOnly: true }, // 실행 취소는 내 입력만
@@ -94,7 +98,8 @@ const quill = new Quill('#editor', {
 });
 document.querySelector('.ql-toolbar .ql-table').innerHTML = TABLE_ICON;
 document.querySelector('.ql-toolbar .ql-pagebreak').innerHTML = PAGE_ICON;
-for (const [sel, title] of [['.ql-font', '글꼴'], ['.ql-size', '글자 크기'], ['.ql-image', '이미지 넣기'], ['.ql-table', '표 넣기 (3×3)'], ['.ql-pagebreak', '쪽 나눔 (Ctrl+Enter)'],
+document.querySelector('.ql-toolbar .ql-headerfooter').innerHTML = HF_ICON;
+for (const [sel, title] of [['.ql-font', '글꼴'], ['.ql-size', '글자 크기'], ['.ql-image', '이미지 넣기'], ['.ql-table', '표 넣기 (3×3)'], ['.ql-pagebreak', '쪽 나눔 (Ctrl+Enter)'], ['.ql-headerfooter', '머리글·바닥글·쪽 번호'],
   ['.ql-indent[value="-1"]', '내어쓰기'], ['.ql-indent[value="+1"]', '들여쓰기'], ['.ql-link', '링크']]) {
   document.querySelector(`.ql-toolbar ${sel}`)?.setAttribute('title', title);
 }
@@ -210,7 +215,9 @@ const applyRole = () => {
 const role = createRole(access.role, applyRole);
 
 // ---------- 쪽 (A4 용지 여러 장, 쪽 나눔, 새 쪽) ----------
-const pages = setupPages(quill, { canEdit: role.canEdit });
+let undoManager = null; // 실행 취소 (아래에서 만든다)
+let headers = null; // 머리글·바닥글 (Yjs 문서를 만든 뒤 연결)
+const pages = setupPages(quill, { canEdit: role.canEdit, toast, separateUndo: () => undoManager?.stopCapturing(), decorate: (sheet, i) => headers?.decorate(sheet, i) });
 const addPageBtn = document.getElementById('add-page');
 addPageBtn.addEventListener('click', () => pages.addPageAtEnd());
 applyRole();
@@ -222,6 +229,9 @@ const ytext = doc.getText('memo');
 const awareness = new Awareness(doc);
 // Quill <-> Y.Text 양방향 연결(서식 포함) + 내 커서 위치를 awareness로 공유
 const binding = new QuillBinding(ytext, quill, awareness);
+const pageSetup = doc.getMap('pageSetup');
+headers = setupHeaders({ ymap: pageSetup, canEdit: () => role.canEdit(), root: quill.root });
+headers.setRelayout(pages.layout);
 
 // 문서 마지막 줄의 줄 서식(정렬·제목·목록)은 y-quill이 저장하지 않아 새로고침하면 사라진다.
 // 마지막 줄에 글이 있고 줄 서식이 붙으면 그 뒤에 빈 줄을 하나 두어, 서식이 '마지막이 아닌 줄'에 남게 한다.
@@ -243,7 +253,7 @@ quill.on('text-change', (_d, _o, source) => {
 // ---------- 실행 취소 ----------
 // Quill 기본 기록 대신 Y.UndoManager를 쓴다: 내 입력(binding)과 같은 계정의 다른 창에서 한 입력(SAME_ACCOUNT)을
 // 함께 기록해서, 창이 달라도 Ctrl+Z / Ctrl+Y가 이어진다. 다른 사람의 입력은 되돌리지 않는다.
-const undoManager = new Y.UndoManager(ytext, { trackedOrigins: new Set([binding, SAME_ACCOUNT]) });
+undoManager = new Y.UndoManager(ytext, { trackedOrigins: new Set([binding, SAME_ACCOUNT]) });
 function undo() { if (role.canEdit()) undoManager.undo(); }
 function redo() { if (role.canEdit()) undoManager.redo(); }
 // 브라우저 메뉴의 실행 취소(beforeinput historyUndo)도 같은 곳으로
@@ -272,6 +282,7 @@ setupVersions({
   },
   restore: (vdoc) => {
     replaceText(ytext, vdoc.getText('memo'));
+    replaceMap(pageSetup, vdoc.getMap('pageSetup'));
     replaceText(doc.getText('title'), vdoc.getText('title'));
   },
 });
@@ -286,7 +297,7 @@ setupExportMenu([
     run: async () => {
       toast('Word 파일을 만드는 중입니다...');
       const { buildDocx } = await import('./doc/docx.js');
-      downloadBlob(await buildDocx(quill.getContents(), exportTitle()), fileNameOf(exportTitle(), 'docx'));
+      downloadBlob(await buildDocx(quill.getContents(), exportTitle(), headers.current()), fileNameOf(exportTitle(), 'docx'));
     },
   },
 ], toast);
@@ -326,6 +337,9 @@ awareness.on('change', () => {
     document.getElementById(`ql-cursor-${id}`)?.classList.toggle('typing', !!state.typing);
   }
 });
+
+// ---------- 사용법 ----------
+setupDocGuide({ button: document.getElementById('guide') });
 
 // ---------- 서버 연결 ----------
 connect({

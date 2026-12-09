@@ -2,6 +2,8 @@
 // 상단 '사용법' 버튼으로 열고, 처음 스프레드시트를 열면 한 번 저절로 열린다.
 // '연습용 시트 만들기'를 누르면 예제 가계부 시트를 만들어 직접 눌러 보며 배울 수 있다.
 
+import { setupGuide } from '../common/guide.js';
+
 const SEEN_KEY = 'livedoc.sheetGuideSeen';
 
 const SECTIONS = [
@@ -66,6 +68,16 @@ const SECTIONS = [
       <li>칸 위에서 오른쪽 클릭하면 줄·칸 넣기/지우기 메뉴가 나옵니다.</li>
       <li>열 머리(A, B…) 사이 경계를 끌면 칸 너비가 바뀝니다.</li>
     </ul>`],
+  ['data', '정렬·필터·차트', `
+    <p>표에 데이터가 쌓이면 줄을 세우고, 골라 보고, 그림으로 볼 수 있습니다.</p>
+    <table class="guide-table">
+      <tr><th>하고 싶은 것</th><th>이렇게</th></tr>
+      <tr><td>금액 큰 순서로 줄 세우기</td><td>금액 열의 칸 하나를 누르고 <b>정렬·필터 ▾ → 내림차순</b>. 제목 줄은 그대로 있고 행이 통째로 움직입니다.</td></tr>
+      <tr><td>'식비'만 보기</td><td>표 안을 누르고 <b>정렬·필터 ▾ → 필터 켜기</b>. 제목 칸의 <kbd>▾</kbd>를 눌러 볼 값만 체크합니다. 숨은 행은 지워진 게 아니라 잠시 안 보이는 것입니다.</td></tr>
+      <tr><td>10,000원 넘는 칸을 빨갛게</td><td>금액 칸들을 고르고 <b>조건부 서식</b> → '보다 큼', <code>10000</code>, 빨강 → 규칙 추가. 값이 바뀌면 색도 저절로 바뀝니다.</td></tr>
+      <tr><td>그래프 그리기</td><td>항목 이름과 숫자가 있는 칸을 고르고 <b>차트</b>. 차트 위쪽에서 막대·꺾은선·원을 고를 수 있습니다.</td></tr>
+    </table>
+    <p class="guide-tip">필터·조건부 서식·차트도 함께 편집하는 사람 모두에게 똑같이 보입니다. 잘못했으면 <kbd>Ctrl</kbd>+<kbd>Z</kbd>.</p>`],
   ['errors', '# 표시가 나오면', `
     <table class="guide-table">
       <tr><th>표시</th><th>뜻과 고치는 법</th></tr>
@@ -80,51 +92,16 @@ const SECTIONS = [
     <p class="guide-tip">오류 칸에 마우스를 올리면 설명이 나옵니다.</p>`],
 ];
 
-export const setupGuide = ({ button, canEdit, makePractice }) => {
-  const dialog = document.createElement('dialog');
-  dialog.className = 'share-dialog guide-dialog';
-  dialog.setAttribute('aria-labelledby', 'guide-title');
-  dialog.innerHTML = `
-    <div class="guide-head">
-      <h2 id="guide-title">스프레드시트 사용법</h2>
-      <button type="button" class="icon-btn guide-close" aria-label="닫기">×</button>
-    </div>
-    <p class="guide-lead">엑셀을 처음 써도 괜찮아요. 위에서부터 차례로 읽고, 연습용 시트에서 직접 눌러 보세요.</p>
-    <div class="guide-layout">
-      <nav class="guide-nav" aria-label="사용법 목차">
-        ${SECTIONS.map(([id, title]) => `<a href="#guide-${id}" data-to="${id}">${title}</a>`).join('')}
-        <button type="button" class="btn primary guide-practice">연습용 시트 만들기</button>
-        <p class="guide-practice-note">예제 가계부가 든 새 시트를 만들어요. 다 보면 탭의 ×로 지우면 됩니다.</p>
-      </nav>
-      <div class="guide-body" tabindex="0">
-        ${SECTIONS.map(([id, title, html]) => `<section id="guide-${id}"><h3>${title}</h3>${html}</section>`).join('')}
-      </div>
-    </div>`;
-  document.body.append(dialog);
-  const body = dialog.querySelector('.guide-body');
-  const practiceBtn = dialog.querySelector('.guide-practice');
-
-  dialog.querySelector('.guide-close').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); }); // 바깥 누르면 닫기
-  dialog.querySelector('.guide-nav').addEventListener('click', (e) => {
-    const to = e.target.closest('[data-to]')?.dataset.to;
-    if (!to) return;
-    e.preventDefault();
-    body.querySelector(`#guide-${to}`).scrollIntoView({ block: 'start', behavior: 'smooth' });
-  });
-  practiceBtn.addEventListener('click', () => {
-    dialog.close();
-    makePractice();
-  });
-
-  const open = () => {
-    practiceBtn.hidden = !canEdit();
-    dialog.querySelector('.guide-practice-note').hidden = !canEdit();
-    dialog.showModal();
-    localStorage.setItem(SEEN_KEY, '1');
-  };
-  button.addEventListener('click', open);
-  // 처음 스프레드시트를 연 사람에게 한 번 보여 준다
-  if (!localStorage.getItem(SEEN_KEY)) setTimeout(open, 600);
-  return { open };
-};
+export const setupSheetGuide = ({ button, canEdit, makePractice }) => setupGuide({
+  button,
+  seenKey: SEEN_KEY,
+  title: '스프레드시트 사용법',
+  lead: '엑셀을 처음 써도 괜찮아요. 위에서부터 차례로 읽고, 연습용 시트에서 직접 눌러 보세요.',
+  sections: SECTIONS,
+  action: {
+    label: '연습용 시트 만들기',
+    note: '예제 가계부가 든 새 시트를 만들어요. 다 보면 탭의 ×로 지우면 됩니다.',
+    visible: canEdit,
+    run: makePractice,
+  },
+});

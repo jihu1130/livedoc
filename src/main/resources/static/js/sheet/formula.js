@@ -215,7 +215,11 @@ const FUNCTIONS = {
   ROUND: (args) => {
     const n = toNumber(args[0]?.value ?? null);
     const d = args[1] ? toNumber(args[1].value) : 0;
-    const f = 10 ** d;
+    // 2.345 * 100 = 234.49999… 처럼 소수 오차로 내림되지 않도록 지수 표기로 자리 옮김 (엑셀처럼 0에서 먼 쪽으로 반올림)
+    const shift = (x, e) => Number(`${x}e${e}`);
+    const r = Math.sign(n) * shift(Math.round(shift(Math.abs(n), d)), -d);
+    if (Number.isFinite(r)) return r;
+    const f = 10 ** d; // 1e-7처럼 이미 지수 표기인 수
     return Math.round(n * f) / f;
   },
   IF: (args) => {
@@ -443,6 +447,18 @@ export const shiftRefs = (src, axis, at, count, { home = true, target = null } =
     return `${pre}${cellName(s1.r, s1.c)}:${cellName(s2.r, s2.c)}`;
   });
 };
+
+/**
+ * 정렬로 수식이 from행에서 to행으로 옮겨질 때, 같은 행을 가리키던 참조(=A2*B2)를 새 행으로.
+ * 시트 이름이 붙은 참조와 다른 행을 가리키는 참조는 그대로 둔다.
+ */
+export const retargetRow = (src, from, to) => src.replace(REF_IN_TEXT, (m, str, q, bare, a, b) => {
+  if (str || unquote(q, bare) !== undefined) return m;
+  const ra = parseRef(a);
+  const rb = b ? parseRef(b) : ra;
+  if (!ra || !rb || ra.r !== from || rb.r !== from) return m;
+  return b ? `${cellName(to, ra.c)}:${cellName(to, rb.c)}` : cellName(to, ra.c);
+});
 
 /**
  * 수식 안의 시트 이름 바꾸기. next(name): 새 이름, null이면 그 참조를 #REF!로 (시트 삭제)

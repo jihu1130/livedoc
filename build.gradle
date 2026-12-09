@@ -25,8 +25,24 @@ dependencies {
 	runtimeOnly 'com.h2database:h2'
 	testImplementation 'org.springframework.boot:spring-boot-starter-test'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+	// 브라우저 JS(수식 계산 등)를 Node 없이 JUnit 안에서 돌리는 JS 엔진
+	testImplementation 'org.graalvm.polyglot:polyglot:24.2.1'
+	testImplementation 'org.graalvm.polyglot:js:24.2.1'
+	// 화면 테스트: 실제 브라우저(설치된 Edge나 Chrome)를 자동으로 조작
+	testImplementation 'com.microsoft.playwright:playwright:1.49.0'
 }
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// JS 테스트 파일이 바뀌어도 다시 돌도록
+	inputs.dir('src/test/js')
+	// GraalJS를 일반 JDK에서 쓸 때 나오는 '느린 모드' 경고 끄기
+	systemProperty 'polyglot.engine.WarnInterpreterOnly', 'false'
+	// 화면 테스트는 컴퓨터에 설치된 Edge/Chrome을 쓴다 (브라우저를 따로 내려받지 않음)
+	environment 'PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD', '1'
+	inputs.dir('src/main/resources/static')
+	testLogging {
+		events 'failed'
+		exceptionFormat 'full'
+	}
 }

@@ -72,12 +72,17 @@
       <span class="sep"></span>
       <button type="button" id="rowcol" class="wide" title="행·열 삽입/삭제">행·열 ▾</button>
       <span class="sep"></span>
+      <button type="button" id="data-menu" class="wide" title="정렬, 필터">정렬·필터 ▾</button>
+      <button type="button" id="cond" class="wide" title="값에 따라 칸 색칠하기">조건부 서식</button>
+      <button type="button" id="chart" class="wide" title="고른 칸으로 차트 넣기">차트</button>
+      <span class="sep"></span>
       <button type="button" id="undo" title="실행 취소 (Ctrl+Z)">↶</button>
       <button type="button" id="redo" title="다시 실행 (Ctrl+Y)">↷</button>
     </div>
 
     <div class="sheet-pop palette" id="palette" hidden></div>
     <div class="sheet-pop sheet-menu" id="sheet-menu" role="menu" hidden></div>
+    <div class="sheet-pop sheet-dialog" id="sheet-dialog" role="dialog" hidden></div>
 
     <div class="formula-bar">
       <span class="cell-name" id="cell-name">A1</span>
