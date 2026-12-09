@@ -383,7 +383,7 @@ const applyRole = () => {
   roleBadge.hidden = can;
   shareBtn.hidden = role.get() !== 'OWNER';
 };
-const role = createRole(access.role, applyRole);
+const role = createRole(access.role, () => { applyRole(); renderTabs(); });
 setupShare(roomId, shareBtn, toast);
 
 // ---------- 값 쓰기 ----------
@@ -1346,11 +1346,23 @@ function renderTabs() {
     b.setAttribute('role', 'tab');
     b.setAttribute('aria-selected', String(id === currentSheet));
     b.title = '두 번 누르면 이름 바꾸기, 오른쪽 클릭하면 메뉴';
-    return b;
+    const wrapEl = Object.assign(document.createElement('div'), { className: 'sheet-tab-wrap' });
+    wrapEl.append(b);
+    // 손을 대면 보이는 삭제 버튼 (편집 권한이 있고 시트가 두 장 이상일 때)
+    if (role.canEdit() && ids.length > 1) {
+      const x = Object.assign(document.createElement('button'), { type: 'button', className: 'sheet-tab-close', textContent: '×' });
+      x.dataset.close = id;
+      x.title = `'${sheetNameOf(id)}' 시트 삭제`;
+      x.setAttribute('aria-label', x.title);
+      wrapEl.append(x);
+    }
+    return wrapEl;
   }));
   tabList.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 tabList.addEventListener('click', (e) => {
+  const close = e.target.closest('.sheet-tab-close');
+  if (close) { deleteSheet(close.dataset.close); return; }
   const tab = e.target.closest('.sheet-tab');
   if (tab) switchSheet(tab.dataset.sheet);
 });

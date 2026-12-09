@@ -1152,3 +1152,24 @@ body.sheet-body .sheet-page > * { flex: none; }
 body.sheet-body .sheet-page > .grid-wrap { flex: 1 1 auto; height: auto; min-height: 120px; }
 body.sheet-body .sheet-tabs { margin-bottom: 12px; }
 @media (max-width: 720px) { body.sheet-body .grid-wrap { height: auto; } }
+
+/* 시트 탭: 손을 대면 빨간 × (삭제) */
+.sheet-tab-wrap { position: relative; flex: none; display: flex; }
+/* 평소에는 여백 그대로, 손을 대면 오른쪽이 넓어지며 × 자리가 생긴다 */
+.sheet-tab-wrap:has(.sheet-tab-close) .sheet-tab { transition: padding-right .12s; }
+.sheet-tab-wrap:has(.sheet-tab-close):hover .sheet-tab,
+.sheet-tab-wrap:has(.sheet-tab-close):focus-within .sheet-tab { padding-right: 30px; }
+.sheet-tab-close {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%;
+  background: #dc2626; color: #fff; font: 700 13px/18px sans-serif; text-align: center; cursor: pointer;
+  opacity: 0; pointer-events: none; transition: opacity .12s;
+}
+.sheet-tab-wrap:hover .sheet-tab-close, .sheet-tab-wrap:focus-within .sheet-tab-close { opacity: 1; pointer-events: auto; }
+.sheet-tab-close:hover { background: #b91c1c; }
+.sheet-tab-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (hover: none) {
+  .sheet-tab-wrap [aria-selected="true"] ~ .sheet-tab-close { opacity: 1; pointer-events: auto; }
+  .sheet-tab-wrap:has(.sheet-tab-close) [aria-selected="true"] { padding-right: 30px; }
+}
+@media (prefers-reduced-motion: reduce) { .sheet-tab-close, .sheet-tab { transition: none; } }
