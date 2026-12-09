@@ -1114,3 +1114,41 @@ body.home { background: var(--bg); }
 }
 .draw-zoom button:hover { background: var(--accent-soft); }
 .draw-zoom button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* ---------- 스프레드시트: 시트 탭 (표 아래에 매달린 종이 탭) ---------- */
+body.sheet-body .grid-wrap { height: calc(100vh - 246px); border-radius: 0; }
+.sheet-tabs {
+  display: flex; align-items: flex-start; gap: 6px;
+  margin-bottom: 16px; padding: 0 0 0 8px;
+}
+.sheet-add {
+  flex: none; width: 30px; height: 28px; margin-top: 4px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--paper);
+  color: var(--text); font: inherit; font-size: 17px; line-height: 1; cursor: pointer;
+}
+.sheet-add:hover { border-color: var(--accent); color: var(--accent); }
+.sheet-tab-list { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: thin; min-width: 0; }
+.sheet-tab, .sheet-tab-input {
+  flex: none; height: 32px; max-width: 200px; padding: 0 16px;
+  border: 1px solid var(--border); border-top: 0; border-radius: 0 0 6px 6px;
+  background: #f3f5f7; color: var(--muted, #5b6472);
+  font: inherit; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.sheet-tab:hover { color: var(--text); background: #fafbfc; }
+.sheet-tab[aria-selected="true"] {
+  background: var(--paper); color: var(--text); font-weight: 600;
+  box-shadow: inset 0 -3px 0 var(--accent); margin-top: -1px; height: 33px;
+}
+.sheet-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sheet-tab-input { width: 140px; background: var(--paper); color: var(--text); cursor: text; outline: 2px solid var(--accent); outline-offset: -2px; }
+.version-sheet-name { font-family: var(--serif); font-size: 16px; margin: 20px 0 8px; }
+@media (max-width: 720px) { body.sheet-body .grid-wrap { height: calc(100vh - 266px); } }
+
+/* 스프레드시트: 화면 높이에 맞춰 표가 남은 공간을 채운다 (안내 띠가 있어도 시트 탭이 항상 보이게) */
+body.sheet-body { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+body.sheet-body > .topbar, body.sheet-body > .notice-bar, body.sheet-body > [role="status"] { flex: none; }
+body.sheet-body .sheet-page { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100%; box-sizing: border-box; }
+body.sheet-body .sheet-page > * { flex: none; }
+body.sheet-body .sheet-page > .grid-wrap { flex: 1 1 auto; height: auto; min-height: 120px; }
+body.sheet-body .sheet-tabs { margin-bottom: 12px; }
+@media (max-width: 720px) { body.sheet-body .grid-wrap { height: auto; } }

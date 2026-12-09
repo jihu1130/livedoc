@@ -6,6 +6,9 @@
 // - cols   (Y.Map): 열 번호 → 너비(px)
 // - merges (Y.Map): 병합 왼쪽 위 "행,열" → { rs, cs } (행·열 개수)
 // - title  (Y.Text): 제목
+// 시트 여러 장: 첫 시트(id 'main')는 위 이름 그대로, 다른 시트는 이름 뒤에 ":시트id" (cells:ab12 …)
+// - sheetOrder (Y.Array): 시트 id 순서 (비어 있으면 첫 시트 하나뿐)
+// - sheetNames (Y.Map): 시트 id → 이름
 // 접속자 상태(Awareness)의 sel: 내가 선택한 범위 { r, c, r1, c1, r2, c2 } → 다른 사람 화면에 색 테두리로 표시
 import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
@@ -15,7 +18,7 @@ import { connect, SAME_ACCOUNT } from './common/sync.js';
 import { setupShare } from './common/share.js';
 import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
 import { buildCsv, buildXlsx } from './sheet/export.js';
-import { setupVersions, replaceText, replaceMap } from './common/versions.js';
+import { setupVersions, replaceText, replaceMap, replaceArray } from './common/versions.js';
 import {
   colName, cellName, evaluateFormula, literalValue, formatValue, formatCell, isError, CellError, shiftRefs,
 } from './sheet/formula.js';
@@ -30,14 +33,31 @@ const { roomId, access, initialTitle } = await openDocument('SHEET');
 
 // ---------- Yjs ----------
 const doc = new Y.Doc();
-const cells = doc.getMap('cells');
-const styles = doc.getMap('styles');
-const cols = doc.getMap('cols');
-const merges = doc.getMap('merges');
+const MAIN = 'main';
+const sheetOrder = doc.getArray('sheetOrder');
+const sheetNames = doc.getMap('sheetNames');
+const MAP_NAMES = ['cells', 'styles', 'cols', 'merges'];
+/** 시트 하나의 Y.Map 네 개 */
+const sheetMaps = (id, d = doc) => Object.fromEntries(MAP_NAMES.map((n) => [n, d.getMap(id === MAIN ? n : `${n}:${id}`)]));
+/** 시트 id 순서 (같은 id가 겹쳐 들어가도 한 번만) */
+const sheetIds = (arr = sheetOrder) => {
+  const ids = [...new Set(arr.toArray().filter((v) => typeof v === 'string'))];
+  return ids.length ? ids : [MAIN];
+};
+const sheetNameOf = (id, names = sheetNames) => names.get(id) || (id === MAIN ? '시트1' : '시트');
+
+// 지금 보고 있는 시트 (아래 코드는 모두 이 네 개를 쓴다)
+let currentSheet = MAIN;
+let cells;
+let styles;
+let cols;
+let merges;
+({ cells, styles, cols, merges } = sheetMaps(MAIN));
 const awareness = new Awareness(doc);
 // captureTimeout 0: 빠르게 이어서 해도 동작마다 따로 실행 취소
 // SAME_ACCOUNT: 같은 계정의 다른 창에서 한 편집도 이 창에서 되돌릴 수 있다
-const undoManager = new Y.UndoManager([cells, styles, cols, merges], { trackedOrigins: new Set([LOCAL, SAME_ACCOUNT]), captureTimeout: 0 });
+// 다른 시트의 Map은 처음 볼 때 범위에 더한다 (watchSheet)
+const undoManager = new Y.UndoManager([sheetOrder, sheetNames, cells, styles, cols, merges], { trackedOrigins: new Set([LOCAL, SAME_ACCOUNT]), captureTimeout: 0 });
 
 const key = (r, c) => `${r},${c}`;
 
@@ -278,7 +298,7 @@ const renderSelection = () => {
     : `${cellName(rg.r1, rg.c1)}:${cellName(rg.r2, rg.c2)}`;
   if (document.activeElement !== formulaInput) formulaInput.value = rawOf(active.r, active.c);
   updateToolbar();
-  awareness.setLocalStateField('sel', { r: active.r, c: active.c, ...rg });
+  awareness.setLocalStateField('sel', { r: active.r, c: active.c, ...rg, sheet: currentSheet });
 };
 
 /** 셀이 보이도록 표 스크롤 (고정된 머리글에 가리지 않게) */
@@ -319,6 +339,7 @@ const renderRemoteSelections = () => {
     const mine = awareness.getLocalState()?.user?.account;
     if (mine && state.user.account === mine) continue; // 내 계정의 다른 창
     const { sel, user } = state;
+    if ((sel.sheet ?? MAIN) !== currentSheet) continue; // 다른 시트를 보는 사람
     if (![sel.r1, sel.r2, sel.r, sel.c1, sel.c2, sel.c].every(Number.isInteger)) continue;
     if (sel.r2 >= ROWS || sel.c2 >= COLS || sel.r1 < 0 || sel.c1 < 0) continue;
     seen.add(id);
@@ -358,6 +379,7 @@ const applyRole = () => {
   document.body.classList.toggle('read-only', !can);
   for (const b of toolbar.querySelectorAll('button, select')) b.disabled = !can;
   if (!can) for (const id of ['palette', 'sheet-menu']) document.getElementById(id).hidden = true;
+  document.getElementById('add-sheet').hidden = !can;
   roleBadge.hidden = can;
   shareBtn.hidden = role.get() !== 'OWNER';
 };
@@ -489,6 +511,14 @@ editor.addEventListener('keydown', (e) => {
     return;
   }
 
+  // Alt+↑/↓: 이전·다음 시트 (Ctrl+PageUp/Down은 브라우저가 탭 전환에 써서 쓸 수 없다)
+  if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    e.preventDefault();
+    const ids = sheetIds();
+    const next = ids[ids.indexOf(currentSheet) + (e.key === 'ArrowDown' ? 1 : -1)];
+    if (next) switchSheet(next);
+    return;
+  }
   if (moveKeys[e.key]) {
     e.preventDefault();
     const [dr, dc] = moveKeys[e.key];
@@ -520,6 +550,9 @@ editor.addEventListener('keydown', (e) => {
   } else if (e.key === 'End') {
     e.preventDefault();
     select(mod ? ROWS - 1 : active.r, COLS - 1, e.shiftKey);
+  } else if (e.shiftKey && e.key === 'F11') { // 엑셀과 같은 시트 추가
+    e.preventDefault();
+    addSheet();
   } else if (mod && e.key.toLowerCase() === 'z') {
     e.preventDefault();
     if (e.shiftKey) undoManager.redo(); else undoManager.undo();
@@ -998,8 +1031,24 @@ const ytitle = bindTitle(doc, titleInput, '제목 없는 스프레드시트');
 // ---------- 버전 기록 ----------
 /** 버전 미리보기: 내용이 있는 범위만 값으로 표 그리기 */
 const renderSheetPreview = (vdoc, container) => {
-  const vcells = vdoc.getMap('cells');
-  const vstyles = vdoc.getMap('styles');
+  const title = document.createElement('h1');
+  title.className = 'version-doc-title';
+  title.textContent = vdoc.getText('title').toString().trim() || '제목 없는 스프레드시트';
+  container.append(title);
+  const ids = sheetIds(vdoc.getArray('sheetOrder'));
+  for (const id of ids) {
+    const { cells: vcells, styles: vstyles, merges: vmerges } = sheetMaps(id, vdoc);
+    if (ids.length > 1) {
+      const h = document.createElement('h2');
+      h.className = 'version-sheet-name';
+      h.textContent = sheetNameOf(id, vdoc.getMap('sheetNames'));
+      container.append(h);
+    }
+    container.append(previewTable(vcells, vstyles, vmerges));
+  }
+};
+/** 버전 미리보기: 내용이 있는 범위만 값으로 표 그리기 */
+const previewTable = (vcells, vstyles, vmerges) => {
   const values = computeAll(vcells);
   let maxR = 0;
   let maxC = 0;
@@ -1008,9 +1057,6 @@ const renderSheetPreview = (vdoc, container) => {
     maxR = Math.max(maxR, r);
     maxC = Math.max(maxC, c);
   }
-  const title = document.createElement('h1');
-  title.className = 'version-doc-title';
-  title.textContent = vdoc.getText('title').toString().trim() || '제목 없는 스프레드시트';
   const t = document.createElement('table');
   t.className = 'grid version-grid';
   const head = t.createTHead().insertRow();
@@ -1033,7 +1079,7 @@ const renderSheetPreview = (vdoc, container) => {
       paintCell(td, v, vstyles.get(key(r, c)) ?? {});
     }
   }
-  for (const [k, m] of vdoc.getMap('merges').entries()) {
+  for (const [k, m] of vmerges.entries()) {
     const [r, c] = k.split(',').map(Number);
     for (let i = r; i < r + m.rs; i++) {
       for (let j = c; j < c + m.cs; j++) {
@@ -1046,7 +1092,7 @@ const renderSheetPreview = (vdoc, container) => {
       }
     }
   }
-  container.append(title, t);
+  return t;
 };
 setupVersions({
   roomId,
@@ -1056,29 +1102,39 @@ setupVersions({
   authorName: () => awareness.getLocalState()?.user?.name,
   renderPreview: renderSheetPreview,
   restore: (vdoc) => {
-    replaceMap(cells, vdoc.getMap('cells'));
-    replaceMap(styles, vdoc.getMap('styles'));
-    replaceMap(cols, vdoc.getMap('cols'));
-    replaceMap(merges, vdoc.getMap('merges'));
+    // 지금 있는 시트와 그 버전의 시트 모두 (버전에 없는 시트는 비워진다)
+    for (const id of new Set([...sheetIds(), ...sheetIds(vdoc.getArray('sheetOrder'))])) {
+      const now = sheetMaps(id);
+      const then = sheetMaps(id, vdoc);
+      for (const n of MAP_NAMES) replaceMap(now[n], then[n]);
+    }
+    replaceMap(sheetNames, vdoc.getMap('sheetNames'));
+    replaceArray(sheetOrder, vdoc.getArray('sheetOrder'));
     replaceText(doc.getText('title'), vdoc.getText('title'));
   },
 });
 
 // ---------- 내보내기 ----------
 const exportTitle = () => ytitle.toString().trim() || '제목 없는 스프레드시트';
-const widthOf = (c) => cols.get(String(c)) ?? DEFAULT_WIDTH;
 setupExportMenu([
   {
     label: 'Excel (.xlsx)',
-    hint: '수식·열 너비·병합·숫자 형식 포함 (색·테두리 제외)',
+    hint: '모든 시트, 수식·열 너비·병합·숫자 형식 포함 (색·테두리 제외)',
     run: async () => {
-      const blob = await buildXlsx(cells, computeAll(), widthOf, exportTitle(), styles, merges);
+      const sheets = sheetIds().map((id) => {
+        const m = sheetMaps(id);
+        return {
+          name: sheetNameOf(id), cells: m.cells, values: computeAll(m.cells), styles: m.styles, merges: m.merges,
+          colWidths: (c) => m.cols.get(String(c)) ?? DEFAULT_WIDTH,
+        };
+      });
+      const blob = await buildXlsx(sheets);
       downloadBlob(blob, fileNameOf(exportTitle(), 'xlsx'));
     },
   },
   {
     label: 'CSV (.csv)',
-    hint: '계산된 값만, 쉼표로 구분',
+    hint: '지금 보는 시트의 계산된 값만, 쉼표로 구분',
     run: async () => downloadBlob(buildCsv(cells, computeAll()), fileNameOf(exportTitle(), 'csv')),
   },
 ], toast);
@@ -1092,28 +1148,239 @@ const touchRecent = trackRecent(roomId, () => ytitle.toString().trim() || rawOf(
 ytitle.observe(touchRecent);
 
 // ---------- 변경 반영 ----------
-cells.observe(() => {
-  renderCells();
-  touchRecent();
-  if (!editing && document.activeElement !== formulaInput) formulaInput.value = rawOf(active.r, active.c);
-});
-styles.observe(renderCells);
-merges.observe(() => {
-  renderMerges();
-  // 선택 칸이 새 병합에 가려졌으면 병합 왼쪽 위로
-  const m = mergeAt(active.r, active.c);
-  if (m && (m.r !== active.r || m.c !== active.c) && extent.r === active.r && extent.c === active.c) {
-    active = { r: m.r, c: m.c };
-    extent = { ...active };
-  }
-  renderSelection();
-  renderRemoteSelections();
-  updateToolbar();
-});
-cols.observe(() => {
+// 시트마다 한 번씩 관찰을 건다. 지금 보는 시트가 아니면 화면은 그대로 둔다
+const watched = new Map(); // 시트 id → Map 네 개
+const watchSheet = (id) => {
+  if (watched.has(id)) return;
+  const m = sheetMaps(id);
+  watched.set(id, m);
+  if (id !== MAIN) undoManager.addToScope(Object.values(m));
+  const mine = (fn) => () => { if (currentSheet === id) fn(); };
+  m.cells.observe(() => {
+    touchRecent();
+    if (currentSheet !== id) return;
+    renderCells();
+    if (!editing && document.activeElement !== formulaInput) formulaInput.value = rawOf(active.r, active.c);
+  });
+  m.styles.observe(mine(renderCells));
+  m.merges.observe(mine(() => {
+    renderMerges();
+    // 선택 칸이 새 병합에 가려졌으면 병합 왼쪽 위로
+    const mg = mergeAt(active.r, active.c);
+    if (mg && (mg.r !== active.r || mg.c !== active.c) && extent.r === active.r && extent.c === active.c) {
+      active = { r: mg.r, c: mg.c };
+      extent = { ...active };
+    }
+    renderSelection();
+    renderRemoteSelections();
+    updateToolbar();
+  }));
+  m.cols.observe(mine(() => {
+    applyWidths();
+    renderSelection();
+    renderRemoteSelections();
+  }));
+};
+watchSheet(MAIN);
+
+// ---------- 시트 탭 ----------
+const tabsEl = document.getElementById('sheet-tabs');
+const tabList = document.getElementById('sheet-tab-list');
+const addSheetBtn = document.getElementById('add-sheet');
+const lastSel = new Map(); // 시트 id → 마지막 선택 (시트를 오가도 제자리)
+
+const switchSheet = (id) => {
+  if (id === currentSheet || !sheetIds().includes(id)) return;
+  if (editing) commitEdit();
+  closePops();
+  lastSel.set(currentSheet, { active, extent, x: wrap.scrollLeft, y: wrap.scrollTop });
+  watchSheet(id);
+  currentSheet = id;
+  ({ cells, styles, cols, merges } = watched.get(id));
+  const back = lastSel.get(id);
+  active = back?.active ?? { r: 0, c: 0 };
+  extent = back?.extent ?? { ...active };
   applyWidths();
+  renderMerges();
+  renderCells();
   renderSelection();
   renderRemoteSelections();
+  wrap.scrollLeft = back?.x ?? 0;
+  wrap.scrollTop = back?.y ?? 0;
+  renderTabs();
+  focusGrid();
+};
+
+const nextSheetName = () => {
+  const used = new Set(sheetIds().map((id) => sheetNameOf(id)));
+  let n = sheetIds().length + 1;
+  while (used.has(`시트${n}`)) n++;
+  return `시트${n}`;
+};
+const addSheet = () => {
+  if (!role.canEdit()) return;
+  const id = Math.random().toString(36).slice(2, 8);
+  writeCells(() => {
+    if (sheetOrder.length === 0) sheetOrder.push([MAIN]);
+    sheetNames.set(id, nextSheetName());
+    sheetOrder.push([id]);
+  });
+  switchSheet(id);
+};
+/** 시트 순서를 ids로 바꾼다 */
+const setOrder = (ids) => writeCells(() => {
+  sheetOrder.delete(0, sheetOrder.length);
+  sheetOrder.insert(0, ids);
+});
+const moveSheet = (id, delta) => {
+  const ids = sheetIds();
+  const i = ids.indexOf(id);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  setOrder(ids);
+};
+const deleteSheet = (id) => {
+  const ids = sheetIds();
+  if (!role.canEdit() || ids.length < 2) return;
+  const m = sheetMaps(id);
+  if (m.cells.size && !confirm(`'${sheetNameOf(id)}' 시트를 삭제할까요? 시트 안의 내용도 함께 지워집니다. (실행 취소로 되돌릴 수 있습니다)`)) return;
+  const i = ids.indexOf(id);
+  if (currentSheet === id) switchSheet(ids[i + 1] ?? ids[i - 1]);
+  writeCells(() => {
+    for (const map of Object.values(m)) for (const k of [...map.keys()]) map.delete(k);
+    sheetNames.delete(id);
+    setOrder(ids.filter((x) => x !== id));
+  });
+};
+const duplicateSheet = (id) => {
+  if (!role.canEdit()) return;
+  const nid = Math.random().toString(36).slice(2, 8);
+  const from = sheetMaps(id);
+  const to = sheetMaps(nid);
+  writeCells(() => {
+    for (const n of MAP_NAMES) for (const [k, v] of from[n].entries()) to[n].set(k, v && typeof v === 'object' ? { ...v } : v);
+    const ids = sheetIds();
+    ids.splice(ids.indexOf(id) + 1, 0, nid);
+    let name = `${sheetNameOf(id)} 사본`;
+    const used = new Set(ids.map((x) => sheetNameOf(x)));
+    for (let n = 2; used.has(name); n++) name = `${sheetNameOf(id)} 사본 ${n}`;
+    sheetNames.set(nid, name.slice(0, 31));
+    setOrder(ids);
+  });
+  switchSheet(nid);
+};
+/** 탭 안에서 바로 이름 고치기 */
+const renameSheet = (id) => {
+  if (!role.canEdit()) return;
+  const tab = tabList.querySelector(`[data-sheet="${CSS.escape(id)}"]`);
+  if (!tab) return;
+  const input = Object.assign(document.createElement('input'), {
+    type: 'text', className: 'sheet-tab-input', value: sheetNameOf(id), maxLength: 31,
+  });
+  input.setAttribute('aria-label', '시트 이름');
+  tab.replaceWith(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    done = true;
+    const name = input.value.trim();
+    input.remove(); // 먼저 빼야 renderTabs가 탭을 다시 그린다
+    if (save && name && name !== sheetNameOf(id)) {
+      if (sheetIds().some((x) => x !== id && sheetNameOf(x) === name)) toast('같은 이름의 시트가 이미 있습니다.');
+      else writeCells(() => sheetNames.set(id, name));
+    }
+    renderTabs();
+    focusGrid();
+  };
+  // 한글 조합 중 Enter는 조합만 끝내므로, 조합이 끝난 뒤 확정한다
+  let enterAfterCompose = false;
+  input.addEventListener('compositionend', () => {
+    if (enterAfterCompose) setTimeout(() => finish(true));
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) {
+      if (e.key === 'Enter') enterAfterCompose = true;
+      return;
+    }
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+};
+const openSheetMenu = (id, x, y) => {
+  const ids = sheetIds();
+  const i = ids.indexOf(id);
+  const items = [
+    ['이름 바꾸기', () => renameSheet(id)],
+    ['복제', () => duplicateSheet(id)],
+    null,
+    ['왼쪽으로 이동', () => moveSheet(id, -1), i === 0],
+    ['오른쪽으로 이동', () => moveSheet(id, 1), i === ids.length - 1],
+    null,
+    ['삭제', () => deleteSheet(id), ids.length < 2],
+  ];
+  menu.replaceChildren();
+  for (const item of items) {
+    if (!item) { menu.append(document.createElement('hr')); continue; }
+    const [label, run, disabled] = item;
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label });
+    b.setAttribute('role', 'menuitem');
+    b.disabled = !role.canEdit() || !!disabled;
+    b.addEventListener('click', () => { closePops(); run(); });
+    menu.append(b);
+  }
+  openPop(menu, x, y - menu.offsetHeight);
+  // 위쪽으로 열기 (탭은 화면 아래에 있다)
+  menu.style.top = `${Math.max(4, y - menu.offsetHeight - 4)}px`;
+};
+function renderTabs() {
+  if (tabList.querySelector('.sheet-tab-input')) return; // 이름 고치는 중
+  const ids = sheetIds();
+  if (!ids.includes(currentSheet)) { switchSheet(ids[0]); return; }
+  tabList.replaceChildren(...ids.map((id) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'sheet-tab', textContent: sheetNameOf(id) });
+    b.dataset.sheet = id;
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', String(id === currentSheet));
+    b.title = '두 번 누르면 이름 바꾸기, 오른쪽 클릭하면 메뉴';
+    return b;
+  }));
+  tabList.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+tabList.addEventListener('click', (e) => {
+  const tab = e.target.closest('.sheet-tab');
+  if (tab) switchSheet(tab.dataset.sheet);
+});
+tabList.addEventListener('dblclick', (e) => {
+  const tab = e.target.closest('.sheet-tab');
+  if (tab) renameSheet(tab.dataset.sheet);
+});
+tabList.addEventListener('contextmenu', (e) => {
+  const tab = e.target.closest('.sheet-tab');
+  if (!tab) return;
+  e.preventDefault();
+  switchSheet(tab.dataset.sheet);
+  openSheetMenu(tab.dataset.sheet, e.clientX, e.clientY);
+});
+tabsEl.addEventListener('mousedown', (e) => {
+  if (!e.target.closest('input')) e.preventDefault(); // 셀 포커스 유지
+});
+addSheetBtn.addEventListener('click', addSheet);
+sheetOrder.observe(() => {
+  for (const id of sheetIds()) watchSheet(id);
+  renderTabs();
+});
+sheetNames.observe(renderTabs);
+// 실행 취소한 내용이 다른 시트에 있으면 그 시트로
+undoManager.on('stack-item-popped', (e) => {
+  for (const type of e.changedParentTypes.keys()) {
+    for (const [id, m] of watched) {
+      if (id !== currentSheet && Object.values(m).includes(type) && sheetIds().includes(id)) { switchSheet(id); return; }
+    }
+  }
 });
 
 // ---------- 접속자 ----------
@@ -1122,6 +1389,7 @@ await setupPresence({ doc, awareness, origin: () => table, toast });
 awareness.on('change', renderRemoteSelections);
 
 applyRole();
+renderTabs();
 renderMerges();
 renderCells();
 renderSelection();
