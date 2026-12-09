@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
  * - 0 UPDATE    : 문서 변경. DB에 저장하고 같은 방의 다른 접속자에게 전달
  * - 1 SNAPSHOT  : (브라우저 → 서버) 스냅샷. 요청 시점까지의 기록을 지우고 스냅샷 1건으로 교체
  * - 2 AWARENESS : 커서 위치·이름 같은 접속자 상태. 저장하지 않고 같은 방에 전달만
- * - 3 OWN_UPDATE: (서버 → 브라우저) 같은 계정의 다른 창에서 온 문서 변경. 받는 창은 이것도 실행 취소 대상에 넣는다
+ * - 3 OWN_UPDATE: (서버 → 브라우저) 같은 사람(같은 계정, 로그인 안 했으면 같은 브라우저)의 다른 창에서 온 문서 변경. 받는 창은 이것도 실행 취소 대상에 넣는다
  * <p>
  * 서버 → 브라우저 텍스트 메시지
  * - "snapshot"        : 스냅샷을 만들어 보내달라는 요청
@@ -57,6 +57,8 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
     private static final String ROLE_ATTR = "docRole";
     /** HttpSessionHandshakeInterceptor가 로그인 세션에서 복사해 둔 회원 id */
     private static final String USER_ID_ATTR = "userId";
+    /** WebSocketConfig가 브라우저 구분 쿠키에서 복사해 둔 값 (로그인하지 않은 창끼리 같은 사람인지 판단) */
+    private static final String BROWSER_ID_ATTR = "browserId";
     /** 없는 문서로 접속했을 때의 종료 코드 (4000번대는 애플리케이션 정의용) */
     private static final CloseStatus DOC_NOT_FOUND = new CloseStatus(4404, "document not found");
     /** 이 문서를 열 권한이 없을 때의 종료 코드 */
@@ -131,13 +133,13 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
             room.updatedSavedAt = now;
             docService.markUpdated(room.id);
         }
-        // 같은 계정의 다른 창에는 OWN_UPDATE로 보내 창끼리 실행 취소가 이어지게 한다 (로그인한 경우만)
-        Long senderUser = userIdOf(sender);
+        // 같은 사람의 다른 창에는 OWN_UPDATE로 보내 창끼리 실행 취소가 이어지게 한다
+        String senderPerson = personOf(sender);
         BinaryMessage forOthers = withType(TYPE_UPDATE, update);
-        BinaryMessage forSameAccount = senderUser == null ? forOthers : withType(TYPE_OWN_UPDATE, update);
+        BinaryMessage forSamePerson = senderPerson == null ? forOthers : withType(TYPE_OWN_UPDATE, update);
         for (WebSocketSession s : room.sessions) {
             if (s != sender && s.isOpen()) {
-                s.sendMessage(senderUser != null && senderUser.equals(userIdOf(s)) ? forSameAccount : forOthers);
+                s.sendMessage(senderPerson != null && senderPerson.equals(personOf(s)) ? forSamePerson : forOthers);
             }
         }
 
@@ -228,6 +230,16 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
 
     private static Long userIdOf(WebSocketSession session) {
         return session.getAttributes().get(USER_ID_ATTR) instanceof Long id ? id : null;
+    }
+
+    /**
+     * 같은 사람인지 비교하는 값. 로그인했으면 회원(어느 브라우저든), 아니면 브라우저(BrowserIdFilter 쿠키).
+     * 둘 다 없으면 null (아무와도 같지 않음)
+     */
+    private static String personOf(WebSocketSession session) {
+        Long userId = userIdOf(session);
+        if (userId != null) return "u:" + userId;
+        return session.getAttributes().get(BROWSER_ID_ATTR) instanceof String id ? "b:" + id : null;
     }
 
     /** 같은 방에서 except를 뺀 모든 접속자에게 전송 */

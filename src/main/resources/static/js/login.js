@@ -11,25 +11,44 @@ const nickname = document.getElementById('nickname');
 const password = document.getElementById('password');
 const errorEl = document.getElementById('auth-error');
 const submit = document.getElementById('submit');
-const tabLogin = document.getElementById('tab-login');
-const tabSignup = document.getElementById('tab-signup');
+const heading = document.getElementById('auth-heading');
+const switchText = document.getElementById('switch-text');
+const switchBtn = document.getElementById('switch-mode');
+const passwordHint = document.getElementById('password-hint');
 
 let mode = params.get('mode') === 'signup' ? 'signup' : 'login';
 
-const setMode = (m) => {
+// 로그인 ↔ 회원가입: 같은 양식에서 별명 칸과 문구만 바꾼다. 주소에도 남겨 새로고침해도 유지
+const setMode = (m, { focus = false } = {}) => {
   mode = m;
   const signup = mode === 'signup';
-  tabLogin.classList.toggle('active', !signup);
-  tabSignup.classList.toggle('active', signup);
+  const title = signup ? '회원가입' : '로그인';
+  heading.textContent = title;
+  switchText.textContent = signup ? '이미 계정이 있나요?' : '아직 계정이 없나요?';
+  switchBtn.textContent = signup ? '로그인' : '회원가입';
   form.querySelector('.signup-only').hidden = !signup;
   password.autocomplete = signup ? 'new-password' : 'current-password';
+  passwordHint.hidden = !signup; // 규칙은 새로 만들 때만 안내
   submit.textContent = signup ? '가입하고 시작하기' : '로그인';
-  document.title = `${signup ? '회원가입' : '로그인'} · LiveDoc`;
+  document.title = `${title} · LiveDoc`;
   errorEl.textContent = '';
+  const url = new URL(location.href);
+  if (signup) url.searchParams.set('mode', 'signup'); else url.searchParams.delete('mode');
+  history.replaceState(null, '', url);
+  if (focus) username.focus();
 };
-tabLogin.addEventListener('click', () => setMode('login'));
-tabSignup.addEventListener('click', () => setMode('signup'));
+switchBtn.addEventListener('click', () => setMode(mode === 'signup' ? 'login' : 'signup', { focus: true }));
 setMode(mode);
+
+// 비밀번호 보기·숨기기
+const toggle = document.getElementById('toggle-password');
+toggle.addEventListener('click', () => {
+  const show = password.type === 'password';
+  password.type = show ? 'text' : 'password';
+  toggle.textContent = show ? '숨기기' : '보기';
+  toggle.setAttribute('aria-pressed', String(show));
+  password.focus();
+});
 
 // 서버와 같은 규칙으로 미리 확인
 const USERNAME = /^[A-Za-z0-9]{3,20}$/;

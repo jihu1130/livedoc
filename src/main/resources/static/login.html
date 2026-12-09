@@ -6,41 +6,61 @@
   <title>로그인 · LiveDoc</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
-<body class="home">
-  <main class="hero">
-    <a class="hero-brand home-link" href="/">
-      <span class="logo big">L</span>
-      <h1>LiveDoc</h1>
+<body class="auth-page">
+  <header class="auth-top">
+    <a class="home-link" href="/" title="처음 화면으로">
+      <span class="logo">L</span>
+      <span class="title">LiveDoc</span>
     </a>
+  </header>
 
-    <section class="card auth-card">
-      <div class="tabs" role="tablist">
-        <button class="tab active" id="tab-login" type="button" role="tab">로그인</button>
-        <button class="tab" id="tab-signup" type="button" role="tab">회원가입</button>
-      </div>
+  <main class="auth-layout">
+    <section class="auth-sheet" aria-labelledby="auth-heading">
+      <h1 id="auth-heading">로그인</h1>
+      <p class="auth-switch">
+        <span id="switch-text">아직 계정이 없나요?</span>
+        <button class="link-btn" id="switch-mode" type="button">회원가입</button>
+      </p>
 
       <form class="auth-form" id="auth-form" autocomplete="on" novalidate>
-        <label>
-          <span>아이디</span>
-          <input id="username" name="username" type="text" autocomplete="username" placeholder="영문·숫자 3~20자" required>
-        </label>
-        <label class="signup-only" hidden>
-          <span>별명 <small>(선택 · 비우면 아이디)</small></span>
-          <input id="nickname" name="nickname" type="text" autocomplete="nickname" maxlength="20" placeholder="다른 사람에게 보일 이름">
-        </label>
-        <label>
-          <span>비밀번호</span>
-          <input id="password" name="password" type="password" autocomplete="current-password" placeholder="8자 이상" required>
-        </label>
+        <div class="field">
+          <label for="username">아이디</label>
+          <input id="username" name="username" type="text" autocomplete="username" autocapitalize="off" spellcheck="false"
+                 aria-describedby="username-hint" required>
+          <small class="field-hint" id="username-hint">영문·숫자 3~20자</small>
+        </div>
+        <div class="field signup-only" hidden>
+          <label for="nickname">별명 <span class="optional">선택</span></label>
+          <input id="nickname" name="nickname" type="text" autocomplete="nickname" maxlength="20" aria-describedby="nickname-hint">
+          <small class="field-hint" id="nickname-hint">함께 편집하는 사람에게 보일 이름입니다. 비우면 아이디를 씁니다.</small>
+        </div>
+        <div class="field">
+          <label for="password">비밀번호</label>
+          <div class="password-row">
+            <input id="password" name="password" type="password" autocomplete="current-password" aria-describedby="password-hint" required>
+            <button class="link-btn" id="toggle-password" type="button" aria-controls="password" aria-pressed="false">보기</button>
+          </div>
+          <small class="field-hint" id="password-hint">영문·숫자·특수문자 8자 이상</small>
+        </div>
         <label class="remember">
           <input id="remember-me" type="checkbox">
-          <span>로그인 상태 유지 <small>(14일, 공용 PC에서는 사용하지 마세요)</small></span>
+          <span>로그인 상태 유지 <small>14일 동안. 공용 PC에서는 켜지 마세요.</small></span>
         </label>
-        <p class="error" id="auth-error" role="alert"></p>
+        <p class="error" id="auth-error" role="alert" aria-live="assertive"></p>
         <button class="btn primary large" id="submit" type="submit">로그인</button>
       </form>
     </section>
-    <p class="back"><a href="/">← 처음 화면으로</a></p>
+
+    <aside class="auth-aside" aria-label="로그인하면 할 수 있는 것">
+      <h2>로그인하지 않아도 링크만 있으면 편집할 수 있습니다.</h2>
+      <p>로그인하면 이런 것이 더 됩니다.</p>
+      <ul>
+        <li><b>내 문서함</b>내가 만든 문서와 공유받은 문서를 한곳에서 찾습니다.</li>
+        <li><b>공유 설정</b>보기·편집 권한을 사람마다 정하고, 링크만으로는 못 열게 막습니다.</li>
+        <li><b>어디서나 최근 문서</b>다른 PC나 브라우저에서도 같은 목록이 보입니다.</li>
+        <li><b>내 이름으로 표시</b>동물 이름 대신 별명이 커서와 접속자 목록에 보입니다.</li>
+      </ul>
+    </aside>
   </main>
 
   <script type="module" src="/js/login.js"></script>
