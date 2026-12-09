@@ -87,11 +87,6 @@
         <svg viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9"/></svg></button>
       <button type="button" id="undo" data-edit title="실행 취소 (Ctrl+Z)">↶</button>
       <button type="button" id="redo" data-edit title="다시 실행 (Ctrl+Y)">↷</button>
-      <span class="sep"></span>
-      <button type="button" id="zoom-out" title="축소 (Ctrl+휠)">−</button>
-      <button type="button" id="zoom-reset" class="wide" title="100%로">100%</button>
-      <button type="button" id="zoom-in" title="확대 (Ctrl+휠)">+</button>
-      <button type="button" id="zoom-fit" class="wide" title="그림 전체 보기">맞추기</button>
     </div>
 
     <div class="draw-wrap" id="draw-wrap">
@@ -109,6 +104,12 @@
           <g id="selection"></g>
         </g>
       </svg>
+      <div class="draw-zoom" id="draw-zoom" role="group" aria-label="확대·축소">
+        <button type="button" id="zoom-out" title="축소 (Ctrl+휠)">−</button>
+        <button type="button" id="zoom-reset" class="wide" title="100%로">100%</button>
+        <button type="button" id="zoom-in" title="확대 (Ctrl+휠)">+</button>
+        <button type="button" id="zoom-fit" class="wide" title="그림 전체 보기">맞추기</button>
+      </div>
       <textarea class="draw-text-editor" id="text-editor" rows="1" hidden spellcheck="false" aria-label="글상자 입력"></textarea>
     </div>
   </main>

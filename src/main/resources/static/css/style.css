@@ -930,6 +930,11 @@ body.doc-body.read-only .ql-container.ql-snow { border-radius: 2px; }
 .draw-canvas[data-tool="select"] #shapes > g { cursor: move; }
 .draw-canvas #grid-bg, .draw-canvas #draft, .draw-canvas #remote-drafts, .draw-canvas #selection { pointer-events: none; }
 .draw-canvas .sel-box { fill: none; stroke: var(--accent); }
+.draw-canvas #selection .handle { fill: #fff; stroke: var(--accent); pointer-events: all; }
+.draw-canvas #selection .handle.nw, .draw-canvas #selection .handle.se { cursor: nwse-resize; }
+.draw-canvas #selection .handle.ne, .draw-canvas #selection .handle.sw { cursor: nesw-resize; }
+.draw-canvas #selection .handle.round { cursor: move; }
+.draw-canvas .marquee { fill: rgba(31, 79, 184, .08); stroke: var(--accent); }
 .draw-canvas .attach-box { fill: rgba(31, 79, 184, .06); stroke: var(--accent); pointer-events: none; }
 .draw-canvas[data-tool="arrow"] #shapes > g { cursor: crosshair; }
 .draw-text-editor {
@@ -1098,3 +1103,14 @@ body.home { background: var(--bg); }
   .auth-sheet { padding: 28px 20px 24px; }
   .auth-sheet h1 { font-size: 28px; }
 }
+.draw-zoom {
+  position: absolute; right: 12px; bottom: 12px; z-index: 4;
+  display: flex; align-items: center; gap: 2px; padding: 3px;
+  background: var(--paper); border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--shadow-md);
+}
+.draw-zoom button {
+  min-width: 28px; height: 26px; padding: 0 6px; border: 0; border-radius: 4px;
+  background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+}
+.draw-zoom button:hover { background: var(--accent-soft); }
+.draw-zoom button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

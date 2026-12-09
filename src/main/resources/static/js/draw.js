@@ -332,6 +332,12 @@ const bboxOf = (ids) => {
   }
   return box;
 };
+/** 선택한 것 하나가 화살표면 그 id */
+const singleArrow = () => {
+  if (selected.size !== 1) return null;
+  const [id] = selected;
+  return shapes.get(id)?.type === 'arrow' ? id : null;
+};
 function renderSelection() {
   selectionLayer.replaceChildren();
   if (!selected.size) { updateToolbar(); return; }
@@ -344,8 +350,69 @@ function renderSelection() {
       class: 'sel-box', 'stroke-width': 1.5 / view.k, 'stroke-dasharray': `${5 / view.k} ${4 / view.k}`,
     }));
   }
+  if (role.canEdit() && tool === 'select') {
+    const r = 5 / view.k;
+    const arrowId = singleArrow();
+    if (arrowId) {
+      // 화살표 하나: 양 끝 손잡이 (끌어서 다른 도형에 다시 붙이기)
+      arrowEnds(shapes.get(arrowId), shapeLookup).forEach(([x, y], i) => {
+        selectionLayer.append(svgEl('circle', {
+          cx: x, cy: y, r: r * 1.2, class: 'handle round', 'data-handle': `end${i}`, 'stroke-width': 1.5 / view.k,
+        }));
+      });
+    } else {
+      // 크기 조절: 고른 것 전체를 감싸는 상자의 네 모서리
+      const box = bboxOf(selected);
+      if (box) {
+        const corners = { nw: [box.x1, box.y1], ne: [box.x2, box.y1], sw: [box.x1, box.y2], se: [box.x2, box.y2] };
+        for (const [name, [x, y]] of Object.entries(corners)) {
+          selectionLayer.append(svgEl('rect', {
+            x: x - r, y: y - r, width: r * 2, height: r * 2, class: `handle ${name}`, 'data-handle': name, 'stroke-width': 1.5 / view.k,
+          }));
+        }
+      }
+    }
+  }
   updateToolbar();
 }
+
+// ---------- 크기 조절·화살표 끝 옮기기 (끄는 동안 내 화면에서만 다시 그림, 놓을 때 저장) ----------
+/** 도형을 (ax, ay) 기준으로 sx, sy배 늘인다. 선 굵기는 그대로, 글상자는 글자 크기를 바꾼다 */
+const scaleShape = (s, ax, ay, sx, sy) => {
+  const m = { ...s };
+  const fx = (x) => round(ax + (x - ax) * sx);
+  const fy = (y) => round(ay + (y - ay) * sy);
+  if (s.points) m.points = s.points.map(([x, y]) => [fx(x), fy(y)]);
+  if (s.type === 'rect' || s.type === 'ellipse') {
+    const x1 = fx(s.x);
+    const x2 = fx(s.x + s.w);
+    const y1 = fy(s.y);
+    const y2 = fy(s.y + s.h);
+    Object.assign(m, { x: Math.min(x1, x2), y: Math.min(y1, y2), w: round(Math.abs(x2 - x1)), h: round(Math.abs(y2 - y1)) });
+  } else if (s.type === 'text') {
+    const k = Math.max(0.1, Math.min(Math.abs(sx), Math.abs(sy)));
+    m.size = Math.max(6, Math.round((s.size || 20) * k * 10) / 10);
+    // 뒤집혀도 글자는 왼쪽 위 기준
+    const b = boundsOf(s, null);
+    m.x = Math.min(fx(s.x), fx(s.x + b.w));
+    m.y = Math.min(fy(s.y), fy(s.y + b.h));
+  }
+  return m;
+};
+
+/** over(id → 바뀐 도형)대로 그 도형들과 거기 붙은 화살표를 내 화면에서만 다시 그린다 */
+const previewShapes = (over) => {
+  const lookup = (id) => over.get(id) ?? shapes.get(id);
+  for (const [id, s] of shapes.entries()) {
+    const touched = over.has(id) || (s.type === 'arrow' && (over.has(s.from) || over.has(s.to)));
+    const n = nodes.get(id);
+    if (!touched || !n) continue;
+    const fresh = buildShapeNode(id, lookup(id), lookup);
+    n.g.replaceWith(fresh);
+    n.g = fresh;
+    n.json = ''; // 다음 render()에서 저장된 내용으로 다시 그림
+  }
+};
 const select = (ids) => {
   selected.clear();
   for (const id of ids) selected.add(id);
@@ -424,7 +491,12 @@ toolbar.addEventListener('click', (e) => {
   else if (b.id === 'delete') deleteSelected();
   else if (b.id === 'undo') undo();
   else if (b.id === 'redo') redo();
-  else if (b.id === 'zoom-in') zoomAt(view.k * 1.25);
+});
+// 확대·축소 버튼은 캔버스 오른쪽 아래에 떠 있다
+document.getElementById('draw-zoom').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.id === 'zoom-in') zoomAt(view.k * 1.25);
   else if (b.id === 'zoom-out') zoomAt(view.k / 1.25);
   else if (b.id === 'zoom-reset') zoomAt(1);
   else if (b.id === 'zoom-fit') fitView();
@@ -575,8 +647,32 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 
   if (tool === 'select') {
+    const handle = e.target.closest?.('[data-handle]')?.dataset.handle;
+    if (handle && role.canEdit()) {
+      if (handle.startsWith('end')) {
+        const id = singleArrow();
+        gesture = { kind: 'arrow-end', id, end: Number(handle.slice(3)), shape: shapes.get(id) };
+      } else {
+        const box = bboxOf(selected);
+        // 끄는 모서리의 반대쪽 모서리를 고정점으로
+        const ax = handle.includes('w') ? box.x2 : box.x1;
+        const ay = handle.includes('n') ? box.y2 : box.y1;
+        const cx = handle.includes('w') ? box.x1 : box.x2;
+        const cy = handle.includes('n') ? box.y1 : box.y2;
+        gesture = { kind: 'resize', ids: [...selected], ax, ay, w0: cx - ax, h0: cy - ay, over: new Map() };
+      }
+      return;
+    }
     const id = shapeIdAt(e.clientX, e.clientY);
-    if (!id) { select([]); gesture = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y }; return; }
+    if (!id) {
+      // 빈 곳을 끌면 범위 선택 (Shift면 지금 선택에 더함)
+      const base = e.shiftKey ? [...selected] : [];
+      if (!e.shiftKey) select([]);
+      const box = svgEl('rect', { class: 'marquee', 'stroke-width': 1 / view.k });
+      draftLayer.append(box);
+      gesture = { kind: 'marquee', start: p, base, box };
+      return;
+    }
     if (e.shiftKey) {
       if (selected.has(id)) selected.delete(id); else selected.add(id);
       renderSelection();
@@ -632,6 +728,49 @@ canvas.addEventListener('pointermove', (e) => {
     for (const id of gesture.ids) nodes.get(id)?.g.setAttribute('transform', `translate(${gesture.dx} ${gesture.dy})`);
     selectionLayer.setAttribute('transform', `translate(${gesture.dx} ${gesture.dy})`);
     followArrows(gesture);
+  } else if (gesture.kind === 'marquee') {
+    const g = gesture;
+    const x1 = Math.min(g.start.x, p.x);
+    const y1 = Math.min(g.start.y, p.y);
+    const x2 = Math.max(g.start.x, p.x);
+    const y2 = Math.max(g.start.y, p.y);
+    Object.entries({ x: x1, y: y1, width: x2 - x1, height: y2 - y1 }).forEach(([k, v]) => g.box.setAttribute(k, v));
+    // 상자에 걸친 도형을 모두 고른다
+    const hit = orderedIds().filter((id) => {
+      const b = bboxOf([id]);
+      return b && b.x2 >= x1 && b.x1 <= x2 && b.y2 >= y1 && b.y1 <= y2;
+    });
+    select([...new Set([...g.base, ...hit])]);
+  } else if (gesture.kind === 'resize') {
+    const g = gesture;
+    let sx = g.w0 ? (p.x - g.ax) / g.w0 : 1;
+    let sy = g.h0 ? (p.y - g.ay) / g.h0 : 1;
+    // Shift, 또는 글상자·여러 개를 고른 경우는 비율 유지
+    const keepRatio = e.shiftKey || g.ids.length > 1 || g.ids.some((id) => shapes.get(id)?.type === 'text');
+    if (keepRatio) {
+      const k = Math.max(Math.abs(sx), Math.abs(sy));
+      sx = Math.sign(sx || 1) * k;
+      sy = Math.sign(sy || 1) * k;
+    }
+    // 너무 작아지지 않게 (0이면 되돌릴 수 없음)
+    const minS = 4 / (Math.max(Math.abs(g.w0), Math.abs(g.h0)) * view.k || 1);
+    if (Math.abs(sx) < minS) sx = Math.sign(sx || 1) * minS;
+    if (Math.abs(sy) < minS) sy = Math.sign(sy || 1) * minS;
+    g.over = new Map(g.ids.map((id) => [id, scaleShape(shapes.get(id), g.ax, g.ay, sx, sy)]));
+    previewShapes(g.over);
+    renderSelection();
+  } else if (gesture.kind === 'arrow-end') {
+    const g = gesture;
+    const s = { ...g.shape, points: g.shape.points.map((q) => [...q]) };
+    const key = g.end === 0 ? 'from' : 'to';
+    const other = g.end === 0 ? s.to : s.from;
+    const target = attachableAt(e.clientX, e.clientY);
+    if (target && target !== other) s[key] = target;
+    else delete s[key];
+    s.points[g.end] = [round(p.x), round(p.y)];
+    g.next = s;
+    previewShapes(new Map([[g.id, s]]));
+    showAttachTargets([s.from, s.to]);
   } else if (gesture.kind === 'erase') {
     for (const ev of e.getCoalescedEvents?.() ?? [e]) eraseAt(ev.clientX, ev.clientY);
   } else if (gesture.kind === 'draw') {
@@ -705,6 +844,15 @@ const endGesture = () => {
         shapes.set(id, moved);
       }
     });
+  } else if (g.kind === 'marquee') {
+    g.box.remove();
+  } else if (g.kind === 'resize') {
+    if (!g.over.size) { render(); return; }
+    edit(() => { for (const [id, s] of g.over) if (shapes.has(id)) shapes.set(id, s); });
+  } else if (g.kind === 'arrow-end') {
+    showAttachTargets([]);
+    if (!g.next) { render(); return; }
+    edit(() => { if (shapes.has(g.id)) shapes.set(g.id, g.next); });
   } else if (g.kind === 'erase') {
     undoManager.stopCapturing();
   } else if (g.kind === 'draw') {
@@ -849,7 +997,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === ' ') { spaceDown = true; canvas.classList.add('space'); e.preventDefault(); return; }
   if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
   if (mod && k === 'y') { e.preventDefault(); redo(); return; }
-  if (mod && k === 'a' && tool === 'select') { e.preventDefault(); select(orderedIds()); return; }
+  if (mod && k === 'a') { e.preventDefault(); setTool('select'); select(orderedIds()); return; }
+  if (mod && k === 'd') { e.preventDefault(); duplicateSelected(); return; }
   if (mod && (k === '=' || k === '+')) { e.preventDefault(); zoomAt(view.k * 1.25); return; }
   if (mod && k === '-') { e.preventDefault(); zoomAt(view.k / 1.25); return; }
   if (mod && k === '0') { e.preventDefault(); zoomAt(1); return; }
@@ -862,6 +1011,81 @@ document.addEventListener('keyup', (e) => {
   if (e.key === ' ') { spaceDown = false; canvas.classList.remove('space'); }
 });
 window.addEventListener('blur', () => { spaceDown = false; canvas.classList.remove('space'); });
+
+// ---------- 복사·잘라내기·붙여넣기·복제 ----------
+// 시스템 클립보드에 글자로 넣으므로 다른 탭·다른 그림판에도 붙여넣을 수 있다
+const CLIP_PREFIX = 'livedoc-draw:';
+/** 고른 도형을 복사용으로 꺼낸다. 함께 고르지 않은 도형에 붙은 화살표 끝은 지금 자리에 고정 */
+const copyPayload = () => {
+  const ids = orderedIds().filter((id) => selected.has(id));
+  const picked = new Set(ids);
+  return ids.map((id) => {
+    const s = { ...shapes.get(id) };
+    if (s.type === 'arrow' && ((s.from && !picked.has(s.from)) || (s.to && !picked.has(s.to)))) {
+      const ends = arrowEnds(s, shapeLookup).map(([x, y]) => [round(x), round(y)]);
+      s.points = ends;
+      if (s.from && !picked.has(s.from)) delete s.from;
+      if (s.to && !picked.has(s.to)) delete s.to;
+    }
+    return { id, s };
+  });
+};
+/** 꺼낸 도형들을 새 id로 넣고 고른다. 서로 붙은 화살표는 새 도형끼리 다시 잇는다 */
+let pasteCount = 0;
+let lastClip = '';
+const pasteItems = (items, offset) => {
+  if (!role.canEdit() || !items.length) return;
+  const idMap = new Map(items.map(({ id }) => [id, newId()]));
+  const move = (x) => round(x + offset);
+  edit(() => {
+    for (const { id, s } of items) {
+      const c = { ...s };
+      if (c.points) c.points = c.points.map(([x, y]) => [move(x), move(y)]);
+      if (c.x !== undefined) { c.x = move(c.x); c.y = move(c.y); }
+      if (c.from) c.from = idMap.get(c.from);
+      if (c.to) c.to = idMap.get(c.to);
+      shapes.set(idMap.get(id), c);
+      order.push([idMap.get(id)]);
+    }
+  });
+  setTool('select');
+  select([...idMap.values()]);
+};
+const duplicateSelected = () => {
+  if (selected.size) pasteItems(copyPayload(), 20);
+};
+document.addEventListener('copy', (e) => {
+  if (typing(document.activeElement) || !selected.size) return;
+  e.preventDefault();
+  lastClip = CLIP_PREFIX + JSON.stringify(copyPayload());
+  pasteCount = 0;
+  e.clipboardData.setData('text/plain', lastClip);
+});
+document.addEventListener('cut', (e) => {
+  if (typing(document.activeElement) || !selected.size || !role.canEdit()) return;
+  e.preventDefault();
+  lastClip = CLIP_PREFIX + JSON.stringify(copyPayload());
+  pasteCount = 0;
+  e.clipboardData.setData('text/plain', lastClip);
+  deleteSelected();
+});
+document.addEventListener('paste', (e) => {
+  if (typing(document.activeElement) || !role.canEdit()) return;
+  const text = e.clipboardData.getData('text/plain');
+  if (!text.startsWith(CLIP_PREFIX)) return;
+  e.preventDefault();
+  let items;
+  try {
+    items = JSON.parse(text.slice(CLIP_PREFIX.length));
+  } catch {
+    return;
+  }
+  if (!Array.isArray(items)) return;
+  // 같은 것을 여러 번 붙이면 조금씩 비켜서
+  if (text !== lastClip) { lastClip = text; pasteCount = 0; }
+  pasteCount += 1;
+  pasteItems(items.filter((it) => it && typeof it.id === 'string' && it.s && typeof it.s.type === 'string'), pasteCount * 20);
+});
 
 // ---------- 권한 ----------
 const titleInput = document.getElementById('doc-title');
