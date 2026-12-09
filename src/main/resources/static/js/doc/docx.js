@@ -90,7 +90,10 @@ export const buildDocx = async (delta, title) => {
       if (item.image) {
         const img = await imageOf(item.image);
         if (img) {
-          runs.push(new ImageRun({ type: 'png', data: img.data, transformation: { width: img.width, height: img.height } }));
+          // 문서에서 크기를 바꾼 사진은 그 너비로 (비율 유지, 쪽 너비 이하)
+          const w = Math.min(Number(a.width) || img.width, PAGE_CONTENT_WIDTH_PX);
+          const h = Math.round(img.height * (w / img.width));
+          runs.push(new ImageRun({ type: 'png', data: img.data, transformation: { width: Math.round(w), height: h } }));
         } else {
           runs.push(new TextRun({ text: '[이미지]', color: '888888' }));
         }

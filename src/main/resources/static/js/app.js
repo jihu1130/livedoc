@@ -9,6 +9,7 @@ import { setupPresence } from './common/presence.js';
 import { connect, SAME_ACCOUNT } from './common/sync.js';
 import { setupShare } from './common/share.js';
 import { registerPageBreak, setupPages } from './doc/pages.js';
+import { setupImageTools } from './doc/images.js';
 import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
 import { setupVersions, replaceText } from './common/versions.js';
 
@@ -141,6 +142,8 @@ tableTools.addEventListener('click', (e) => {
 });
 
 // ---------- 이미지 ----------
+// 넣은 사진을 누르면 크기·위치·정렬을 고칠 수 있다 (doc/images.js)
+const imageTools = setupImageTools({ Quill, quill, canEdit: () => role.canEdit() });
 // 파일은 서버에 올리고 문서에는 주소만 넣는다 (툴바 버튼, 붙여넣기, 끌어다 놓기)
 const imageInput = document.getElementById('image-file');
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -196,6 +199,7 @@ const roleBadge = document.getElementById('role-badge');
 const shareBtn = document.getElementById('share');
 const applyRole = () => {
   quill.enable(role.canEdit());
+  if (!role.canEdit()) imageTools.deselect();
   titleInput.readOnly = !role.canEdit();
   document.body.classList.toggle('read-only', !role.canEdit());
   roleBadge.hidden = role.canEdit();
@@ -218,6 +222,23 @@ const ytext = doc.getText('memo');
 const awareness = new Awareness(doc);
 // Quill <-> Y.Text 양방향 연결(서식 포함) + 내 커서 위치를 awareness로 공유
 const binding = new QuillBinding(ytext, quill, awareness);
+
+// 문서 마지막 줄의 줄 서식(정렬·제목·목록)은 y-quill이 저장하지 않아 새로고침하면 사라진다.
+// 마지막 줄에 글이 있고 줄 서식이 붙으면 그 뒤에 빈 줄을 하나 두어, 서식이 '마지막이 아닌 줄'에 남게 한다.
+quill.on('text-change', (_d, _o, source) => {
+  if (source !== 'user') return;
+  setTimeout(() => {
+    const len = quill.getLength();
+    const [line] = quill.getLine(len - 1);
+    if (!line || line.length() <= 1) return; // 빈 마지막 줄
+    const formats = line.formats();
+    if (!Object.keys(formats).length) return;
+    const sel = quill.getSelection();
+    quill.insertText(len - 1, '\n', formats, 'user');
+    if (sel) setTimeout(() => quill.setSelection(sel.index, sel.length, 'silent')); // 커서는 쓰던 자리에
+    quill.formatLine(quill.getLength() - 1, 1, Object.fromEntries(Object.keys(formats).map((k) => [k, false])), 'user');
+  });
+});
 
 // ---------- 실행 취소 ----------
 // Quill 기본 기록 대신 Y.UndoManager를 쓴다: 내 입력(binding)과 같은 계정의 다른 창에서 한 입력(SAME_ACCOUNT)을

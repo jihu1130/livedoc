@@ -18,9 +18,10 @@ import { connect, SAME_ACCOUNT } from './common/sync.js';
 import { setupShare } from './common/share.js';
 import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
 import { buildCsv, buildXlsx } from './sheet/export.js';
+import { setupGuide } from './sheet/guide.js';
 import { setupVersions, replaceText, replaceMap, replaceArray } from './common/versions.js';
 import {
-  colName, cellName, evaluateFormula, literalValue, formatValue, formatCell, isError, CellError, shiftRefs,
+  colName, cellName, evaluateFormula, literalValue, formatValue, formatCell, isError, CellError, shiftRefs, renameSheetRefs,
 } from './sheet/formula.js';
 
 const ROWS = 100;
@@ -126,33 +127,62 @@ applyWidths();
 // ---------- 값 계산 ----------
 const rawOf = (r, c) => cells.get(key(r, c)) ?? '';
 
-/** 모든 셀 값 계산 (수식은 참조를 따라가며, 순환 참조는 #CYCLE!) */
-const computeAll = (src = cells) => {
-  const values = new Map();
+/**
+ * 시트 id의 모든 셀 값 계산 (d: 문서, 버전 미리보기면 그 버전).
+ * 수식은 참조를 따라가며 다른 시트(매출!A1)도 계산하고, 순환 참조는 #CYCLE!
+ */
+const computeAll = (id = currentSheet, d = doc) => {
+  const names = d.getMap('sheetNames');
+  const byName = new Map(sheetIds(d.getArray('sheetOrder')).map((x) => [sheetNameOf(x, names).toLowerCase(), x]));
+  const all = new Map(); // 시트 id → (키 → 값)
   const visiting = new Set();
-  const valueOf = (r, c) => {
+  const valuesOf = (sid) => {
+    if (!all.has(sid)) all.set(sid, new Map());
+    return all.get(sid);
+  };
+  const cellsOf = (sid) => d.getMap(sid === MAIN ? 'cells' : `cells:${sid}`);
+  const valueOf = (sid, r, c) => {
     if (r < 0 || c < 0 || r >= ROWS || c >= COLS) return undefined;
     const k = key(r, c);
+    const values = valuesOf(sid);
     if (values.has(k)) return values.get(k);
-    const raw = src.get(k);
+    const raw = cellsOf(sid).get(k);
     if (raw === undefined || !raw.startsWith('=') || raw.length === 1) {
       const v = literalValue(raw);
       values.set(k, v);
       return v;
     }
-    if (visiting.has(k)) return new CellError('#CYCLE!');
-    visiting.add(k);
-    const v = evaluateFormula(raw.slice(1), valueOf);
-    visiting.delete(k);
+    const vk = `${sid}|${k}`;
+    if (visiting.has(vk)) return new CellError('#CYCLE!');
+    visiting.add(vk);
+    const v = evaluateFormula(raw.slice(1), (rr, cc, sheet) => {
+      if (sheet == null) return valueOf(sid, rr, cc);
+      const target = byName.get(sheet.toLowerCase());
+      return target === undefined ? undefined : valueOf(target, rr, cc);
+    });
+    visiting.delete(vk);
     values.set(k, v);
     return v;
   };
-  for (const k of src.keys()) {
+  for (const k of cellsOf(id).keys()) {
     const [r, c] = k.split(',').map(Number);
-    valueOf(r, c);
+    valueOf(id, r, c);
   }
-  return values;
+  return valuesOf(id);
 };
+
+/** 모든 시트의 수식을 fn(수식 본문, 시트 id)으로 고친다 (writeCells 안에서) */
+const rewriteFormulas = (fn) => {
+  for (const sid of sheetIds()) {
+    const map = sheetMaps(sid).cells;
+    for (const [k, raw] of [...map.entries()]) {
+      if (!raw.startsWith('=')) continue;
+      const next = `=${fn(raw.slice(1), sid)}`;
+      if (next !== raw) map.set(k, next);
+    }
+  }
+};
+const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 let shownKeys = new Set(); // 지난번에 내용·서식이 있던 칸 (지워진 칸을 비우기 위해)
 const renderCells = () => {
@@ -238,8 +268,9 @@ const renderMerges = () => {
 };
 const errorHint = (code) => ({
   '#ERROR!': '수식 문법이 잘못되었습니다.',
-  '#NAME?': '없는 함수입니다. (SUM, AVERAGE, MIN, MAX, COUNT, IF, ROUND, ABS)',
-  '#REF!': '없는 셀을 참조했습니다.',
+  '#NAME?': '없는 함수입니다. (SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, IF, IFERROR, AND, OR, NOT, ROUND, ABS, SUMIF, COUNTIF, AVERAGEIF, VLOOKUP)',
+  '#REF!': '없는 셀이나 없는 시트를 참조했습니다.',
+  '#N/A': 'VLOOKUP에서 찾는 값이 없습니다.',
   '#DIV/0!': '0으로 나눴습니다.',
   '#VALUE!': '숫자가 필요한 곳에 문자가 있습니다.',
   '#CYCLE!': '수식이 자기 자신을 참조합니다(순환 참조).',
@@ -854,12 +885,23 @@ const shiftGrid = (axis, at, count) => {
       }
     }
   }
+  const here = sheetNameOf(currentSheet);
   writeCells(() => {
+    // 다른 시트에서 이 시트를 가리키는 수식(시트1!A5)도 함께 옮긴다
+    for (const sid of sheetIds()) {
+      if (sid === currentSheet) continue;
+      const map = sheetMaps(sid).cells;
+      for (const [k, raw] of [...map.entries()]) {
+        if (!raw.startsWith('=')) continue;
+        const next = `=${shiftRefs(raw.slice(1), axis, at, count, { home: false, target: here })}`;
+        if (next !== raw) map.set(k, next);
+      }
+    }
     const nextCells = [];
     for (const [k, raw] of cells.entries()) {
       const nk = moveKey(k);
       if (nk === null) continue;
-      const fixed = raw.startsWith('=') ? `=${shiftRefs(raw.slice(1), axis, at, count)}` : raw;
+      const fixed = raw.startsWith('=') ? `=${shiftRefs(raw.slice(1), axis, at, count, { home: true, target: here })}` : raw;
       nextCells.push([nk, fixed]);
     }
     const nextStyles = [];
@@ -1044,12 +1086,11 @@ const renderSheetPreview = (vdoc, container) => {
       h.textContent = sheetNameOf(id, vdoc.getMap('sheetNames'));
       container.append(h);
     }
-    container.append(previewTable(vcells, vstyles, vmerges));
+    container.append(previewTable(computeAll(id, vdoc), vcells, vstyles, vmerges));
   }
 };
 /** 버전 미리보기: 내용이 있는 범위만 값으로 표 그리기 */
-const previewTable = (vcells, vstyles, vmerges) => {
-  const values = computeAll(vcells);
+const previewTable = (values, vcells, vstyles, vmerges) => {
   let maxR = 0;
   let maxC = 0;
   for (const k of vcells.keys()) {
@@ -1124,7 +1165,7 @@ setupExportMenu([
       const sheets = sheetIds().map((id) => {
         const m = sheetMaps(id);
         return {
-          name: sheetNameOf(id), cells: m.cells, values: computeAll(m.cells), styles: m.styles, merges: m.merges,
+          name: sheetNameOf(id), cells: m.cells, values: computeAll(id), styles: m.styles, merges: m.merges,
           colWidths: (c) => m.cols.get(String(c)) ?? DEFAULT_WIDTH,
         };
       });
@@ -1158,8 +1199,8 @@ const watchSheet = (id) => {
   const mine = (fn) => () => { if (currentSheet === id) fn(); };
   m.cells.observe(() => {
     touchRecent();
+    renderCells(); // 다른 시트가 바뀌어도 이 시트의 수식(매출!A1)이 달라질 수 있다
     if (currentSheet !== id) return;
-    renderCells();
     if (!editing && document.activeElement !== formulaInput) formulaInput.value = rawOf(active.r, active.c);
   });
   m.styles.observe(mine(renderCells));
@@ -1249,6 +1290,9 @@ const deleteSheet = (id) => {
   if (currentSheet === id) switchSheet(ids[i + 1] ?? ids[i - 1]);
   writeCells(() => {
     for (const map of Object.values(m)) for (const k of [...map.keys()]) map.delete(k);
+    // 지운 시트를 가리키던 수식은 #REF!
+    const gone = sheetNameOf(id);
+    rewriteFormulas((src) => renameSheetRefs(src, (n) => (sameName(n, gone) ? null : undefined)));
     sheetNames.delete(id);
     setOrder(ids.filter((x) => x !== id));
   });
@@ -1270,6 +1314,46 @@ const duplicateSheet = (id) => {
   });
   switchSheet(nid);
 };
+/** 사용법의 '연습용 시트': 예제 가계부 (수식·함수·숫자 형식을 직접 눌러 보며 배우기) */
+const PRACTICE = [
+  ['항목', '금액', '분류', '메모'],
+  ['월급', '2500000', '수입', '숫자는 오른쪽에 붙어요'],
+  ['월세', '600000', '지출'],
+  ['식비', '450000', '지출'],
+  ['교통비', '80000', '지출'],
+  ['통신비', '55000', '지출'],
+  [],
+  ['총 지출', '=SUMIF(C2:C6,"지출",B2:B6)', '', '← 이 칸을 눌러 위 수식 입력줄을 보세요'],
+  ['남은 돈', '=B2-B8', '', '월급 − 총 지출'],
+  ['지출 평균', '=AVERAGEIF(C2:C6,"지출",B2:B6)', '', '지출 항목의 평균'],
+  ['가장 큰 지출', '=MAX(B3:B6)'],
+  ['저축 가능?', '=IF(B9>=500000,"충분해요","아껴 써요")', '', 'B9이 50만 원 이상인지'],
+];
+const makePractice = () => {
+  if (!role.canEdit()) return;
+  const id = Math.random().toString(36).slice(2, 8);
+  const m = sheetMaps(id);
+  const used = new Set(sheetIds().map((x) => sheetNameOf(x).toLowerCase()));
+  let name = '연습';
+  for (let n = 2; used.has(name.toLowerCase()); n++) name = `연습 ${n}`;
+  writeCells(() => {
+    PRACTICE.forEach((row, r) => row.forEach((v, c) => { if (v) m.cells.set(key(r, c), v); }));
+    for (let c = 0; c < 4; c++) m.styles.set(key(0, c), { bold: true, fill: '#dbeafe', border: true });
+    for (let r = 1; r < PRACTICE.length; r++) {
+      if (PRACTICE[r][1]) m.styles.set(key(r, 1), { fmt: 'currency' });
+      if (PRACTICE[r][3]) m.styles.set(key(r, 3), { color: '#4b5563', italic: true });
+    }
+    for (const r of [7, 8]) m.styles.set(key(r, 0), { bold: true });
+    m.cols.set('3', 260);
+    if (sheetOrder.length === 0) sheetOrder.push([MAIN]);
+    sheetNames.set(id, name);
+    sheetOrder.push([id]);
+  });
+  switchSheet(id);
+  select(7, 1);
+  toast('연습용 시트를 만들었어요. 금액을 바꿔 보면 아래 계산이 저절로 바뀝니다.');
+};
+
 /** 탭 안에서 바로 이름 고치기 */
 const renameSheet = (id) => {
   if (!role.canEdit()) return;
@@ -1289,8 +1373,15 @@ const renameSheet = (id) => {
     const name = input.value.trim();
     input.remove(); // 먼저 빼야 renderTabs가 탭을 다시 그린다
     if (save && name && name !== sheetNameOf(id)) {
-      if (sheetIds().some((x) => x !== id && sheetNameOf(x) === name)) toast('같은 이름의 시트가 이미 있습니다.');
-      else writeCells(() => sheetNames.set(id, name));
+      const old = sheetNameOf(id);
+      if (sheetIds().some((x) => x !== id && sameName(sheetNameOf(x), name))) toast('같은 이름의 시트가 이미 있습니다.');
+      else {
+        writeCells(() => {
+          // 이 시트를 가리키던 수식도 새 이름으로
+          rewriteFormulas((src) => renameSheetRefs(src, (n) => (sameName(n, old) ? name : undefined)));
+          sheetNames.set(id, name);
+        });
+      }
     }
     renderTabs();
     focusGrid();
@@ -1384,8 +1475,9 @@ addSheetBtn.addEventListener('click', addSheet);
 sheetOrder.observe(() => {
   for (const id of sheetIds()) watchSheet(id);
   renderTabs();
+  renderCells();
 });
-sheetNames.observe(renderTabs);
+sheetNames.observe(() => { renderTabs(); renderCells(); });
 // 실행 취소한 내용이 다른 시트에 있으면 그 시트로
 undoManager.on('stack-item-popped', (e) => {
   for (const type of e.changedParentTypes.keys()) {
@@ -1394,6 +1486,9 @@ undoManager.on('stack-item-popped', (e) => {
     }
   }
 });
+
+// ---------- 사용법 ----------
+setupGuide({ button: document.getElementById('guide'), canEdit: () => role.canEdit(), makePractice });
 
 // ---------- 접속자 ----------
 // 마우스 위치는 표 기준 (표 안 스크롤 위치가 달라도 같은 셀 위에 보이도록)

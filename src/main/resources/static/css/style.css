@@ -1173,3 +1173,74 @@ body.sheet-body .sheet-tabs { margin-bottom: 12px; }
   .sheet-tab-wrap:has(.sheet-tab-close) [aria-selected="true"] { padding-right: 30px; }
 }
 @media (prefers-reduced-motion: reduce) { .sheet-tab-close, .sheet-tab { transition: none; } }
+
+/* ---------- 워드: 사진 크기·위치 고치기 ---------- */
+.ql-editor img { cursor: pointer; -webkit-user-drag: none; user-select: none; }
+body.read-only .ql-editor img { cursor: default; }
+.ql-editor img.img-selected { outline: none; }
+.img-frame {
+  position: fixed; z-index: 40; pointer-events: none;
+  border: 2px solid var(--accent); box-sizing: border-box; cursor: move;
+}
+.img-handle {
+  position: absolute; width: 12px; height: 12px; pointer-events: auto;
+  background: #fff; border: 2px solid var(--accent); border-radius: 2px; box-sizing: border-box;
+}
+.img-handle.nw { left: -7px; top: -7px; cursor: nwse-resize; }
+.img-handle.se { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.img-handle.ne { right: -7px; top: -7px; cursor: nesw-resize; }
+.img-handle.sw { left: -7px; bottom: -7px; cursor: nesw-resize; }
+.img-size {
+  position: absolute; right: 4px; bottom: 4px; padding: 1px 6px; border-radius: 3px;
+  background: rgba(24, 32, 43, .75); color: #fff; font-size: 11px; font-variant-numeric: tabular-nums;
+}
+.img-bar {
+  position: fixed; z-index: 41; display: flex; align-items: center; gap: 2px; padding: 3px;
+  background: var(--paper); border: 1px solid var(--border); border-radius: 6px; box-shadow: var(--shadow-md);
+}
+.img-bar button {
+  height: 26px; padding: 0 9px; border: 0; border-radius: 4px; background: none;
+  color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap;
+}
+.img-bar button:hover { background: var(--accent-soft); }
+.img-bar button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.img-bar button.danger { color: #b91c1c; }
+.img-bar button.danger:hover { background: #fee2e2; }
+.img-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.img-bar-sep { width: 1px; height: 18px; margin: 0 3px; background: var(--border); }
+.img-drop-caret { position: fixed; z-index: 42; width: 3px; background: var(--accent); border-radius: 2px; pointer-events: none; }
+body.img-moving, body.img-moving * { cursor: grabbing !important; }
+
+/* ---------- 스프레드시트 사용법 ---------- */
+.guide-dialog { width: min(880px, calc(100vw - 32px)); height: min(680px, calc(100vh - 48px)); padding: 18px 22px 20px; }
+.guide-dialog[open] { display: flex; flex-direction: column; }
+.guide-head { display: flex; align-items: center; justify-content: space-between; }
+.guide-head h2 { margin: 0; font-family: var(--serif); font-size: 22px; }
+.guide-close { font-size: 22px; line-height: 1; }
+.guide-lead { margin: 6px 0 14px; color: var(--muted, #5b6472); font-size: 14px; }
+.guide-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 20px; }
+.guide-nav { display: flex; flex-direction: column; gap: 2px; }
+.guide-nav a { padding: 7px 10px; border-radius: 6px; color: var(--text); text-decoration: none; font-size: 14px; }
+.guide-nav a:hover { background: var(--accent-soft); color: var(--accent); }
+.guide-practice { margin-top: 14px; }
+.guide-practice-note { margin: 6px 2px 0; font-size: 12px; color: var(--muted, #5b6472); line-height: 1.5; }
+.guide-body { overflow-y: auto; padding-right: 6px; line-height: 1.7; font-size: 14.5px; scroll-behavior: smooth; }
+.guide-body section { padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--border); }
+.guide-body section:last-child { border-bottom: 0; }
+.guide-body h3 { margin: 0 0 8px; font-family: var(--serif); font-size: 18px; }
+.guide-body p, .guide-body ul { margin: 0 0 10px; max-width: 64ch; }
+.guide-body ul { padding-left: 20px; }
+.guide-body code { padding: 1px 5px; border-radius: 4px; background: #eef2f7; font-size: 13px; color: #1f2a44; white-space: nowrap; }
+.guide-body kbd {
+  display: inline-block; min-width: 1.4em; padding: 0 5px; border: 1px solid var(--border); border-bottom-width: 2px;
+  border-radius: 4px; background: var(--paper); font: 12px/1.6 inherit; text-align: center;
+}
+.guide-table { width: 100%; border-collapse: collapse; margin: 4px 0 10px; font-size: 13.5px; }
+.guide-table th, .guide-table td { padding: 6px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.guide-table th { color: var(--muted, #5b6472); font-weight: 600; background: #f6f8fa; }
+.guide-tip { padding: 8px 12px; border-left: 3px solid #ffe14d; background: #fffbe0; border-radius: 0 6px 6px 0; font-size: 13.5px; }
+@media (max-width: 720px) {
+  .guide-layout { grid-template-columns: 1fr; }
+  .guide-nav { flex-direction: row; flex-wrap: wrap; }
+  .guide-practice-note { display: none; }
+}
