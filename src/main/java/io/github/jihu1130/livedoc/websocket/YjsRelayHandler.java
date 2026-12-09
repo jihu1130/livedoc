@@ -27,6 +27,7 @@ import java.util.regex.Pattern;
  * - 0 UPDATE    : 문서 변경. DB에 저장하고 같은 방의 다른 접속자에게 전달
  * - 1 SNAPSHOT  : (브라우저 → 서버) 스냅샷. 요청 시점까지의 기록을 지우고 스냅샷 1건으로 교체
  * - 2 AWARENESS : 커서 위치·이름 같은 접속자 상태. 저장하지 않고 같은 방에 전달만
+ * - 3 OWN_UPDATE: (서버 → 브라우저) 같은 계정의 다른 창에서 온 문서 변경. 받는 창은 이것도 실행 취소 대상에 넣는다
  * <p>
  * 서버 → 브라우저 텍스트 메시지
  * - "snapshot"        : 스냅샷을 만들어 보내달라는 요청
@@ -49,6 +50,7 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
     private static final byte TYPE_UPDATE = 0;
     private static final byte TYPE_SNAPSHOT = 1;
     private static final byte TYPE_AWARENESS = 2;
+    private static final byte TYPE_OWN_UPDATE = 3;
     private static final Pattern ROOM_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     private static final String ROOM_ATTR = "room";
     private static final String CLIENT_ID_ATTR = "yjsClientId";
@@ -129,7 +131,15 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
             room.updatedSavedAt = now;
             docService.markUpdated(room.id);
         }
-        broadcast(room, sender, withType(TYPE_UPDATE, update));
+        // 같은 계정의 다른 창에는 OWN_UPDATE로 보내 창끼리 실행 취소가 이어지게 한다 (로그인한 경우만)
+        Long senderUser = userIdOf(sender);
+        BinaryMessage forOthers = withType(TYPE_UPDATE, update);
+        BinaryMessage forSameAccount = senderUser == null ? forOthers : withType(TYPE_OWN_UPDATE, update);
+        for (WebSocketSession s : room.sessions) {
+            if (s != sender && s.isOpen()) {
+                s.sendMessage(senderUser != null && senderUser.equals(userIdOf(s)) ? forSameAccount : forOthers);
+            }
+        }
 
         // 기록이 많이 쌓였고 진행 중인 요청이 없으면 스냅샷 요청.
         // 이 접속자는 id 이하의 기록을 모두 받은 상태이므로 스냅샷이 그 범위를 포함한다.

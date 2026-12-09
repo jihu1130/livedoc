@@ -6,7 +6,7 @@ import { QuillBinding } from 'y-quill';
 import { Awareness } from 'y-protocols/awareness';
 import { openDocument, createRole, bindTitle, trackRecent, toast } from './common/shell.js';
 import { setupPresence } from './common/presence.js';
-import { connect } from './common/sync.js';
+import { connect, SAME_ACCOUNT } from './common/sync.js';
 import { setupShare } from './common/share.js';
 import { registerPageBreak, setupPages } from './doc/pages.js';
 import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
@@ -81,6 +81,10 @@ const quill = new Quill('#editor', {
     history: { userOnly: true }, // 실행 취소는 내 입력만
     keyboard: {
       bindings: {
+        // 실행 취소·다시 실행은 아래 Y.UndoManager로 (Quill 기본 기록보다 먼저 잡는다)
+        undo: { key: 'z', shortKey: true, handler: () => { undo(); return false; } },
+        redo: { key: 'z', shortKey: true, shiftKey: true, handler: () => { redo(); return false; } },
+        redoY: { key: 'y', shortKey: true, handler: () => { redo(); return false; } },
         // Ctrl+Enter: 쪽 나눔 (다음 쪽에서 이어 쓰기)
         pageBreak: { key: 'Enter', shortKey: true, handler: () => { pages.insertPageBreak(); return false; } },
       },
@@ -213,7 +217,18 @@ const doc = new Y.Doc();
 const ytext = doc.getText('memo');
 const awareness = new Awareness(doc);
 // Quill <-> Y.Text 양방향 연결(서식 포함) + 내 커서 위치를 awareness로 공유
-new QuillBinding(ytext, quill, awareness);
+const binding = new QuillBinding(ytext, quill, awareness);
+
+// ---------- 실행 취소 ----------
+// Quill 기본 기록 대신 Y.UndoManager를 쓴다: 내 입력(binding)과 같은 계정의 다른 창에서 한 입력(SAME_ACCOUNT)을
+// 함께 기록해서, 창이 달라도 Ctrl+Z / Ctrl+Y가 이어진다. 다른 사람의 입력은 되돌리지 않는다.
+const undoManager = new Y.UndoManager(ytext, { trackedOrigins: new Set([binding, SAME_ACCOUNT]) });
+function undo() { if (role.canEdit()) undoManager.undo(); }
+function redo() { if (role.canEdit()) undoManager.redo(); }
+// 브라우저 메뉴의 실행 취소(beforeinput historyUndo)도 같은 곳으로
+const history = quill.getModule('history');
+history.undo = undo;
+history.redo = redo;
 
 // ---------- 문서 제목 ----------
 const ytitle = bindTitle(doc, titleInput, '제목 없는 문서');

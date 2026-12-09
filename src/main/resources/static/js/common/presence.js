@@ -52,9 +52,10 @@ const MAX_AVATARS = 5;
  * 접속자 표시 시작.
  * origin(): 마우스 위치 기준 요소 (에디터 본문·표). 창 크기·스크롤이 달라도 문서상 같은 자리에 보이도록 이 요소 기준 px로 공유
  * toast: 알림 함수
- * 반환: otherUsers() (다른 접속자 목록)
+ * toDoc(clientX, clientY) / toClient(x, y): (선택) 화면 좌표 ↔ 공유 좌표 변환. 확대·이동되는 화면(그림판)에서 origin 대신 쓴다
+ * 반환: otherUsers() (다른 접속자 목록), renderPointers() (화면을 옮긴 뒤 다시 그리기)
  */
-export const setupPresence = async ({ doc, awareness, origin, toast }) => {
+export const setupPresence = async ({ doc, awareness, origin, toast, toDoc, toClient }) => {
   /** 다른 접속자들의 user 정보 (clientId 포함) */
   const otherUsers = () => [...awareness.getStates()]
     .filter(([id, state]) => id !== doc.clientID && state.user)
@@ -154,8 +155,13 @@ export const setupPresence = async ({ doc, awareness, origin, toast }) => {
   let pendingPointer = null;
   let pointerTimer = null;
   document.addEventListener('mousemove', (e) => {
-    const rect = origin().getBoundingClientRect();
-    pendingPointer = { x: Math.round(e.clientX - rect.left), y: Math.round(e.clientY - rect.top) };
+    if (toDoc) {
+      const p = toDoc(e.clientX, e.clientY);
+      pendingPointer = { x: Math.round(p.x), y: Math.round(p.y) };
+    } else {
+      const rect = origin().getBoundingClientRect();
+      pendingPointer = { x: Math.round(e.clientX - rect.left), y: Math.round(e.clientY - rect.top) };
+    }
     if (pointerTimer) return;
     pointerTimer = setTimeout(() => {
       pointerTimer = null;
@@ -191,7 +197,9 @@ export const setupPresence = async ({ doc, awareness, origin, toast }) => {
       const label = el.querySelector('.label');
       label.textContent = state.user.name;
       label.style.background = state.user.color;
-      el.style.transform = `translate(${rect.left + state.pointer.x}px, ${rect.top + state.pointer.y}px)`;
+      const at = toClient ? toClient(state.pointer.x, state.pointer.y)
+        : { x: rect.left + state.pointer.x, y: rect.top + state.pointer.y };
+      el.style.transform = `translate(${at.x}px, ${at.y}px)`;
     }
     for (const [id, el] of pointerEls) {
       if (!seen.has(id)) {
@@ -210,5 +218,5 @@ export const setupPresence = async ({ doc, awareness, origin, toast }) => {
     renderPointers();
   });
 
-  return { otherUsers };
+  return { otherUsers, renderPointers };
 };

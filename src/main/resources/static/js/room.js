@@ -5,10 +5,11 @@ export const ROOM_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 /** 문서 주소 */
 export const docUrl = (roomId) => `/doc/${roomId}`;
 
-/** 문서 종류: DOC 문서(워드), SHEET 스프레드시트(엑셀) */
+/** 문서 종류: DOC 문서(워드), SHEET 스프레드시트(엑셀), DRAW 그림판. icon: 목록에 보일 글자 */
 export const DOC_TYPES = {
-  DOC: { label: '문서', untitled: '제목 없는 문서' },
-  SHEET: { label: '스프레드시트', untitled: '제목 없는 스프레드시트' },
+  DOC: { label: '문서', untitled: '제목 없는 문서', icon: 'W' },
+  SHEET: { label: '스프레드시트', untitled: '제목 없는 스프레드시트', icon: 'X' },
+  DRAW: { label: '그림판', untitled: '제목 없는 그림', icon: 'D' },
 };
 
 /** 서버에 새 문서를 만들고 코드를 받는다 */

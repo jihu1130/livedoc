@@ -7,6 +7,13 @@ import { showNotFound, showNoAccess } from './shell.js';
 const TYPE_UPDATE = 0;
 const TYPE_SNAPSHOT = 1;
 const TYPE_AWARENESS = 2;
+const TYPE_OWN_UPDATE = 3; // 같은 계정의 다른 창에서 온 변경
+
+/**
+ * 같은 계정의 다른 창에서 온 변경의 transaction origin.
+ * 실행 취소(UndoManager)의 trackedOrigins에 넣으면 창끼리 되돌리기가 이어진다.
+ */
+export const SAME_ACCOUNT = 'same-account';
 
 /**
  * 연결 시작.
@@ -75,12 +82,13 @@ export const connect = ({ roomId, doc, awareness, onSynced, onRole, canEdit }) =
     const msg = new Uint8Array(e.data);
     const data = msg.subarray(1);
     if (msg[0] === TYPE_UPDATE) Y.applyUpdate(doc, data, 'remote');
+    else if (msg[0] === TYPE_OWN_UPDATE) Y.applyUpdate(doc, data, SAME_ACCOUNT);
     else if (msg[0] === TYPE_AWARENESS) applyAwarenessUpdate(awareness, data, 'remote');
   };
 
   // 내 문서 변경을 서버로 전송 (서버에서 받은 것은 다시 보내지 않음)
   doc.on('update', (update, origin) => {
-    if (origin !== 'remote' && canEdit()) send(TYPE_UPDATE, update);
+    if (origin !== 'remote' && origin !== SAME_ACCOUNT && canEdit()) send(TYPE_UPDATE, update);
   });
 
   // 내 상태(커서 이동·이름 변경, 주기적 갱신)를 서버로 전송

@@ -12,7 +12,7 @@
   <main class="hero">
     <div class="hero-brand">
       <span class="logo big">L</span>
-      <h1>LiveDoc</h1>
+      <h1>LiveDoc<span class="carets" aria-hidden="true"><i></i><i></i><i></i></span></h1>
     </div>
     <p class="tagline">링크 하나로 여러 사람이 같은 문서를 동시에 편집하세요.</p>
 
@@ -29,6 +29,10 @@
         <label>
           <input type="radio" name="doc-type" value="SHEET">
           <span class="type-card"><span class="type-icon sheet">X</span><span><b>스프레드시트</b><small>표, 계산, 목록</small></span></span>
+        </label>
+        <label>
+          <input type="radio" name="doc-type" value="DRAW">
+          <span class="type-card"><span class="type-icon draw">D</span><span><b>그림판</b><small>그림, 도식, 낙서</small></span></span>
         </label>
       </div>
       <form class="join" id="create-form" autocomplete="off">

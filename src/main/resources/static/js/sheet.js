@@ -11,7 +11,7 @@ import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
 import { openDocument, createRole, bindTitle, trackRecent, toast } from './common/shell.js';
 import { setupPresence } from './common/presence.js';
-import { connect } from './common/sync.js';
+import { connect, SAME_ACCOUNT } from './common/sync.js';
 import { setupShare } from './common/share.js';
 import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
 import { buildCsv, buildXlsx } from './sheet/export.js';
@@ -36,7 +36,8 @@ const cols = doc.getMap('cols');
 const merges = doc.getMap('merges');
 const awareness = new Awareness(doc);
 // captureTimeout 0: 빠르게 이어서 해도 동작마다 따로 실행 취소
-const undoManager = new Y.UndoManager([cells, styles, cols, merges],{ trackedOrigins: new Set([LOCAL]), captureTimeout: 0 });
+// SAME_ACCOUNT: 같은 계정의 다른 창에서 한 편집도 이 창에서 되돌릴 수 있다
+const undoManager = new Y.UndoManager([cells, styles, cols, merges], { trackedOrigins: new Set([LOCAL, SAME_ACCOUNT]), captureTimeout: 0 });
 
 const key = (r, c) => `${r},${c}`;
 

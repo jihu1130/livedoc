@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LiveDoc</title>
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "yjs": "https://esm.sh/yjs@13.6.33",
+      "y-protocols/awareness": "https://esm.sh/y-protocols@1.0.7/awareness?external=yjs"
+    }
+  }
+  </script>
+</head>
+<body class="draw-body">
+  <header class="topbar">
+    <div class="brand">
+      <a class="home-link" href="/" title="처음 화면으로">
+        <span class="logo draw-logo">L</span>
+        <span class="title">LiveDoc</span>
+      </a>
+      <button class="room" id="room-id" type="button" title="문서 코드 복사"></button>
+    </div>
+    <div class="users" id="users" aria-label="접속자"></div>
+    <button class="me" id="me" type="button" title="내 이름 바꾸기"><span class="avatar"></span><span class="name"></span></button>
+    <div class="status" id="status"><span class="dot"></span><span class="label">연결 중...</span></div>
+    <span class="role-badge" id="role-badge" hidden>보기 전용</span>
+    <button class="btn" id="share" type="button" hidden>공유</button>
+    <button class="btn" id="versions" type="button" title="이전 버전 보기·되돌리기">버전 기록</button>
+    <div class="export">
+      <button class="btn" id="export" type="button" aria-haspopup="menu" aria-expanded="false">내보내기 <span aria-hidden="true">▾</span></button>
+      <div class="export-menu" id="export-menu" role="menu" hidden></div>
+    </div>
+    <button class="btn" id="copy-link" type="button">링크 복사</button>
+    <button class="btn primary" id="new-doc" type="button">+ 새 그림판</button>
+    <div class="auth-box" id="auth-box"></div>
+  </header>
+
+  <main class="page draw-page">
+    <input class="doc-title" id="doc-title" type="text" maxlength="100" placeholder="제목 없는 그림" aria-label="그림 제목">
+
+    <div class="sheet-toolbar draw-toolbar" id="draw-toolbar" role="toolbar" aria-label="그리기 도구">
+      <button type="button" data-tool="select" title="선택·이동 (V)">
+        <svg viewBox="0 0 16 16"><path d="M3.5 2.5v10l3-2.8 2 4.3 1.8-.8-2-4.2h4.2z"/></svg></button>
+      <button type="button" data-tool="hand" title="화면 이동 (H, 스페이스+드래그)">
+        <svg viewBox="0 0 16 16"><path d="M5.5 8V3.5a1 1 0 0 1 2 0V7m0-4.5a1 1 0 0 1 2 0V7m0-3a1 1 0 0 1 2 0V8m0-2.5a1 1 0 0 1 2 0V10a4.5 4.5 0 0 1-4.5 4.5H8A4 4 0 0 1 4.3 12L2.7 9a1 1 0 0 1 1.7-1l1.1 1.5"/></svg></button>
+      <span class="sep"></span>
+      <button type="button" data-tool="pen" data-edit title="펜 (P)">
+        <svg viewBox="0 0 16 16"><path d="M2.5 13.5c2-1 2.5-4 4.5-5s3 1.5 4.5 0 1-4 2-5.5"/></svg></button>
+      <button type="button" data-tool="line" data-edit title="직선 (L)">
+        <svg viewBox="0 0 16 16"><path d="M3 13L13 3"/></svg></button>
+      <button type="button" data-tool="rect" data-edit title="사각형 (R)">
+        <svg viewBox="0 0 16 16"><rect x="2.5" y="3.5" width="11" height="9" rx="1"/></svg></button>
+      <button type="button" data-tool="ellipse" data-edit title="원 (O)">
+        <svg viewBox="0 0 16 16"><ellipse cx="8" cy="8" rx="5.5" ry="4.5"/></svg></button>
+      <button type="button" data-tool="text" data-edit title="글상자 (T)"><b>T</b></button>
+      <button type="button" data-tool="eraser" data-edit title="지우개 (E)">
+        <svg viewBox="0 0 16 16"><path d="M6 13.5h7.5M2.8 9.7l6-6a1.4 1.4 0 0 1 2 0l2.5 2.5a1.4 1.4 0 0 1 0 2L8 13.5H5.6z"/></svg></button>
+      <span class="sep"></span>
+      <label class="color-pick" title="선 색" data-edit>
+        <span class="fmt-label">선</span>
+        <input type="color" id="stroke-color" value="#1f2328" aria-label="선 색">
+      </label>
+      <label class="color-pick" title="채우기 색" data-edit>
+        <span class="fmt-label">채우기</span>
+        <input type="color" id="fill-color" value="#fde68a" aria-label="채우기 색">
+      </label>
+      <button type="button" id="fill-none" class="wide" data-edit title="채우기 켜기·끄기">채우기 없음</button>
+      <select id="stroke-width" title="선 굵기" aria-label="선 굵기" data-edit>
+        <option value="1">가늘게 1</option>
+        <option value="2">2</option>
+        <option value="4" selected>4</option>
+        <option value="8">8</option>
+        <option value="16">굵게 16</option>
+      </select>
+      <span class="sep"></span>
+      <button type="button" id="delete" data-edit title="선택한 도형 삭제 (Delete)">
+        <svg viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9"/></svg></button>
+      <button type="button" id="undo" data-edit title="실행 취소 (Ctrl+Z)">↶</button>
+      <button type="button" id="redo" data-edit title="다시 실행 (Ctrl+Y)">↷</button>
+      <span class="sep"></span>
+      <button type="button" id="zoom-out" title="축소 (Ctrl+휠)">−</button>
+      <button type="button" id="zoom-reset" class="wide" title="100%로">100%</button>
+      <button type="button" id="zoom-in" title="확대 (Ctrl+휠)">+</button>
+      <button type="button" id="zoom-fit" class="wide" title="그림 전체 보기">맞추기</button>
+    </div>
+
+    <div class="draw-wrap" id="draw-wrap">
+      <svg class="draw-canvas" id="canvas" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <pattern id="grid-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+            <circle cx="1" cy="1" r="1" fill="#d6d9df"/>
+          </pattern>
+        </defs>
+        <g id="world">
+          <rect id="grid-bg" x="-100000" y="-100000" width="200000" height="200000" fill="url(#grid-dots)"/>
+          <g id="shapes"></g>
+          <g id="remote-drafts"></g>
+          <g id="draft"></g>
+          <g id="selection"></g>
+        </g>
+      </svg>
+      <textarea class="draw-text-editor" id="text-editor" rows="1" hidden spellcheck="false" aria-label="글상자 입력"></textarea>
+    </div>
+  </main>
+
+  <div class="toast" id="toast" role="status"></div>
+
+  <script type="module" src="/js/draw.js"></script>
+</body>
+</html>

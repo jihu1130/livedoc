@@ -93,7 +93,7 @@ const recentItem = ({ roomId, title, type, visitedAt }) => {
   a.href = docUrl(roomId);
   const icon = document.createElement('span');
   icon.className = `type-icon small ${kind.toLowerCase()}`;
-  icon.textContent = kind === 'SHEET' ? 'X' : 'W';
+  icon.textContent = DOC_TYPES[kind].icon;
   icon.title = DOC_TYPES[kind].label;
   const text = document.createElement('span');
   text.className = 'recent-text';

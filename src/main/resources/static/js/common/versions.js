@@ -5,6 +5,7 @@
 // - 되돌리기: 지금 상태를 먼저 버전으로 저장한 뒤, 버전 내용을 지금 문서에 덮어쓰는 편집(restore)을 한다.
 //   일반 편집처럼 모든 접속자에게 바로 반영된다.
 import * as Y from 'yjs';
+import { SAME_ACCOUNT } from './sync.js';
 
 const AUTO_SAVE_MS = 10 * 60 * 1000;
 const AUTO_CHECK_MS = 60 * 1000;
@@ -86,7 +87,8 @@ export const setupVersions = ({ roomId, doc, canEdit, toast, renderPreview, rest
   let dirty = false;
   let lastAuto = Date.now();
   doc.on('update', (_, origin) => {
-    if (origin !== 'remote') dirty = true;
+    // 같은 계정의 다른 창에서 온 변경은 그 창이 저장한다 (두 번 저장하지 않게)
+    if (origin !== 'remote' && origin !== SAME_ACCOUNT) dirty = true;
   });
   setInterval(async () => {
     if (!dirty || !canEdit() || Date.now() - lastAuto < AUTO_SAVE_MS) return;
@@ -219,4 +221,12 @@ export const replaceMap = (target, source) => {
     const value = v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v;
     if (JSON.stringify(target.get(k)) !== JSON.stringify(value)) target.set(k, value);
   }
+};
+
+/** Y.Array를 다른 Y.Array 내용으로 바꾼다 (값은 JSON으로 복사) */
+export const replaceArray = (target, source) => {
+  const next = source.toArray().map((v) => (v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v));
+  if (JSON.stringify(target.toArray()) === JSON.stringify(next)) return;
+  if (target.length) target.delete(0, target.length);
+  if (next.length) target.insert(0, next);
 };

@@ -5,5 +5,7 @@ public enum DocType {
     /** 문서(워드): 리치 텍스트 */
     DOC,
     /** 스프레드시트(엑셀): 셀 표 */
-    SHEET
+    SHEET,
+    /** 그림판: 도형·펜 그림 */
+    DRAW
 }

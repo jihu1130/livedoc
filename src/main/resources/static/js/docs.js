@@ -60,7 +60,7 @@ const row = (item) => {
 
   const a = el('a', 'library-link');
   a.href = docUrl(item.roomId);
-  const icon = el('span', `type-icon ${kind.toLowerCase()}`, kind === 'SHEET' ? 'X' : 'W');
+  const icon = el('span', `type-icon ${kind.toLowerCase()}`, DOC_TYPES[kind].icon);
   icon.title = DOC_TYPES[kind].label;
   const text = el('span', 'library-text');
   const title = el('span', 'library-title', item.title || DOC_TYPES[kind].untitled);

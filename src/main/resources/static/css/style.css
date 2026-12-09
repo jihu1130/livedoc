@@ -1,4 +1,5 @@
 @import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css");
+@import url("https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap");
 
 :root {
   --bg: #f4f5f7;
@@ -519,7 +520,7 @@ body.sheet-body.read-only .grid td { cursor: default; }
 }
 
 /* ---------- 첫 화면: 문서 종류 선택, 최근 문서 아이콘 ---------- */
-.type-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.type-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
 .type-pick input { position: absolute; opacity: 0; pointer-events: none; }
 .type-card {
   display: flex; align-items: center; gap: 10px;
@@ -539,6 +540,7 @@ body.sheet-body.read-only .grid td { cursor: default; }
 }
 .type-icon.doc { background: #2563eb; }
 .type-icon.sheet { background: #16a34a; }
+.type-icon.draw { background: #ea580c; }
 .type-icon.small { width: 26px; height: 26px; font-size: 12px; border-radius: 6px; }
 .recent li a { flex-direction: row; align-items: center; gap: 10px; }
 .recent-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -896,3 +898,137 @@ body.doc-body.read-only .ql-container.ql-snow { border-radius: 2px; }
 .sheet-menu button:disabled { opacity: .4; cursor: default; }
 .sheet-menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 2px; }
 .fmt-label { font-size: 12px; color: var(--muted); margin: 0 4px 0 2px; white-space: nowrap; }
+
+/* ---------- 그림판 ---------- */
+.logo.draw-logo { background: #ea580c; }
+.draw-body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+.draw-body .topbar { flex: none; }
+.page.draw-page {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  max-width: none; width: 100%; margin: 16px 0 0; padding: 0 24px 16px;
+}
+.draw-page .doc-title { font-size: 22px; margin-bottom: 10px; }
+.draw-toolbar { flex-wrap: wrap; }
+.draw-toolbar [hidden] { display: none !important; }
+.draw-toolbar b { font-size: 15px; }
+.draw-toolbar .color-pick { display: inline-flex; align-items: center; gap: 4px; padding: 0 4px; cursor: pointer; }
+.draw-toolbar .color-pick .fmt-label { font-size: 12px; color: var(--muted); }
+.draw-toolbar input[type="color"] {
+  width: 26px; height: 24px; padding: 0; border: 1px solid var(--border); border-radius: 5px; background: #fff; cursor: pointer;
+}
+.draw-wrap {
+  position: relative; flex: 1; min-height: 240px; overflow: hidden;
+  border: 1px solid var(--border); border-radius: 0 0 10px 10px; background: #fff;
+}
+.draw-canvas { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; cursor: crosshair; }
+.draw-canvas[data-tool="select"] { cursor: default; }
+.draw-canvas[data-tool="text"] { cursor: text; }
+.draw-canvas[data-tool="eraser"] { cursor: cell; }
+.draw-canvas[data-tool="hand"], .draw-canvas.space { cursor: grab; }
+.draw-canvas.panning { cursor: grabbing; }
+.read-only .draw-canvas { cursor: grab; }
+.draw-canvas[data-tool="select"] #shapes > g { cursor: move; }
+.draw-canvas #grid-bg, .draw-canvas #draft, .draw-canvas #remote-drafts, .draw-canvas #selection { pointer-events: none; }
+.draw-canvas .sel-box { fill: none; stroke: var(--accent); }
+.draw-text-editor {
+  position: absolute; z-index: 5; margin: 0; padding: 0; min-width: 40px;
+  border: 1px dashed var(--accent); outline: none; background: rgba(255, 255, 255, .9);
+  font-family: "Noto Sans KR", "Malgun Gothic", sans-serif; line-height: 1.3;
+  resize: none; overflow: hidden; white-space: pre;
+}
+.version-draw { display: block; max-width: 100%; height: auto; max-height: 60vh; border: 1px solid var(--border); border-radius: 8px; }
+@media (max-width: 640px) {
+  .page.draw-page { padding: 0 8px 8px; margin-top: 8px; }
+}
+
+/* ================= 디자인: 교정지 책상 =================
+ * 문서는 서늘한 책상 위의 흰 종이, 함께 쓰는 사람은 색 커서.
+ * 바탕·선은 조용하게, 떠 있는 것(용지·메뉴·툴바)만 그림자. 제목은 명조(고운바탕), 화면 글자는 Pretendard.
+ * 눈에 띄는 것은 첫 화면 로고 옆 세 사람의 커서 하나뿐. */
+:root {
+  --bg: #e8ecef;          /* 책상 */
+  --paper: #ffffff;       /* 종이 */
+  --text: #18202b;        /* 먹 */
+  --muted: #5e6a78;       /* 연필 */
+  --border: #d3dae1;      /* 괘선 */
+  --accent: #1f4fb8;      /* 만년필 잉크 */
+  --accent-soft: #e6edfa;
+  --marker: #ffe14d;      /* 형광펜 */
+  --serif: "Gowun Batang", "Nanum Myeongjo", serif;
+  --shadow-sm: none;
+  --shadow-md: 0 1px 2px rgba(24, 32, 43, .06), 0 10px 28px rgba(24, 32, 43, .10);
+  --ring: 0 0 0 3px rgba(31, 79, 184, .28);
+}
+::selection { background: var(--marker); color: var(--text); }
+
+/* 로고: 잉크색 종이 조각 + 명조 L */
+.logo { background: var(--text); font-family: var(--serif); font-weight: 700; border-radius: 5px; }
+.logo.sheet-logo, .logo.draw-logo { background: var(--text); }
+.title { font-family: var(--serif); font-weight: 700; }
+
+/* 버튼: 납작하게, 주 버튼만 잉크색 */
+.btn { border-radius: 6px; box-shadow: none; }
+.btn.primary, .btn.primary:hover { background: var(--accent); border-color: var(--accent); box-shadow: none; }
+.btn.primary:hover { filter: brightness(1.08); }
+.topbar { background: rgba(248, 250, 251, .9); border-bottom-color: var(--border); }
+
+/* 종이 묶음(카드): 그림자 없이 괘선 한 줄 */
+.card { border: 1px solid var(--border); border-radius: 8px; box-shadow: none; }
+.card h2 { font-family: var(--serif); font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+
+/* ---------- 첫 화면 ---------- */
+.hero-brand { gap: 14px; }
+.hero-brand h1 {
+  position: relative; font-family: var(--serif); font-weight: 700;
+  font-size: clamp(36px, 6vw, 52px); letter-spacing: -0.02em; line-height: 1;
+}
+.logo.big { width: 52px; height: 52px; border-radius: 6px; font-size: 30px; }
+.tagline { margin-top: 14px; color: var(--muted); }
+
+/* 함께 쓰는 세 사람의 커서: 들어올 때 한 번 차례로 나타나 깜빡인 뒤 멈춘다 */
+.carets { display: inline-flex; gap: 5px; margin-left: 10px; vertical-align: -0.08em; }
+.carets i { display: block; width: 3px; height: 0.9em; border-radius: 1px; animation: caret-in .5s ease-out backwards, caret-blink 1s steps(1) 3; }
+.carets i:nth-child(1) { background: #e11d48; animation-delay: .2s, .7s; }
+.carets i:nth-child(2) { background: #16a34a; animation-delay: .45s, .95s; }
+.carets i:nth-child(3) { background: var(--accent); animation-delay: .7s, 1.2s; }
+@keyframes caret-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes caret-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .carets i { animation: none; opacity: 1; }
+}
+
+/* 종류 고르기: 세 줄 목록 (좁은 칸에서 이름이 꺾이지 않게) */
+.type-pick { grid-template-columns: 1fr; gap: 6px; }
+.type-card { padding: 10px 12px; border-radius: 6px; }
+.type-card > span:last-child { display: flex; align-items: baseline; gap: 10px; }
+.type-card b { font-size: 15px; }
+.type-pick input:checked + .type-card { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.type-icon { border-radius: 4px; box-shadow: none; font-family: var(--serif); }
+.type-icon.doc { background: #1f4fb8; }
+.type-icon.sheet { background: #17803d; }
+.type-icon.draw { background: #c2410c; }
+
+.divider::before, .divider::after { background: var(--border); }
+.recent li a:hover, .library-item:hover { background: #f2f5f7; }
+
+/* ---------- 편집 화면 공통 ---------- */
+.doc-title { font-family: var(--serif); font-weight: 700; letter-spacing: -0.01em; }
+.doc-title::placeholder { color: #a8b2bd; }
+.doc-title:focus { border-bottom-color: var(--accent); }
+
+/* 문서(워드): 용지는 책상 위에 뜬 종이 */
+.doc-body .ql-toolbar.ql-snow { border-radius: 8px; border: 1px solid var(--border); }
+.ql-snow.ql-toolbar button:hover, .ql-snow.ql-toolbar button.ql-active { background: var(--accent-soft); }
+
+/* 스프레드시트·그림판 툴바 */
+.sheet-toolbar { background: #f8fafb; border-color: var(--border); }
+.sheet-toolbar button.on { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+.sheet-toolbar button:focus-visible, .sheet-toolbar select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.grid-wrap, .formula-bar, .draw-wrap { border-color: var(--border); }
+.draw-wrap { box-shadow: var(--shadow-md); }
+
+/* ---------- 내 문서함 ---------- */
+.library-head h1 { font-family: var(--serif); font-weight: 700; letter-spacing: -0.01em; }
+.tabs { background: #dde3e8; border-radius: 6px; }
+.tab.active { border-radius: 4px; box-shadow: none; }
+body.home { background: var(--bg); }
