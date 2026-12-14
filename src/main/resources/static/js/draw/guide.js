@@ -8,7 +8,7 @@ const SECTIONS = [
       <tr><th>도구</th><th>쓰는 법</th></tr>
       <tr><td>선택 <kbd>V</kbd></td><td>도형을 눌러 고르고, 끌어서 옮깁니다.</td></tr>
       <tr><td>손 <kbd>H</kbd></td><td>판 전체를 끌어 화면을 옮깁니다.</td></tr>
-      <tr><td>펜 <kbd>P</kbd></td><td>자유롭게 그립니다.</td></tr>
+      <tr><td>펜 <kbd>P</kbd></td><td>자유롭게 그립니다. 펜 태블릿·스타일러스는 누르는 세기에 따라 굵기가 바뀌어요.</td></tr>
       <tr><td>직선 <kbd>L</kbd> · 사각형 <kbd>R</kbd> · 원 <kbd>O</kbd></td><td>끌어서 그립니다. <kbd>Shift</kbd>를 누르고 끌면 반듯하게(45도, 정사각형, 정원).</td></tr>
       <tr><td>화살표 <kbd>A</kbd></td><td>도형에서 다른 도형으로 끌면 둘이 이어집니다. 도형을 옮겨도 화살표가 따라와요.</td></tr>
       <tr><td>글상자 <kbd>T</kbd></td><td>누른 자리에 글을 쓰고 <kbd>Enter</kbd>. 줄을 바꾸려면 <kbd>Shift</kbd>+<kbd>Enter</kbd>. 있는 글은 두 번 눌러 고칩니다.</td></tr>

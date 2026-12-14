@@ -102,7 +102,35 @@ const pathOf = (points) => {
   return `${d}L${last[0]} ${last[1]}`;
 };
 
-const TEXT_FONT = '"Noto Sans KR", "Malgun Gothic", sans-serif';
+// ---------- 필압 ----------
+// 점에 세기(세 번째 값)가 있는 펜 선은 굵기가 바뀌므로 하나의 path로 그릴 수 없다.
+// pathOf와 같은 곡선을 점 하나당 한 조각으로 나눠 조각마다 굵기를 준다 (둥근 끝이 이음매를 가림).
+const hasPressure = (s) => s.type === 'pen' && s.points?.[0]?.length > 2;
+/** 세기 0~1 → 선 굵기 배수 (0.5가 원래 굵기) */
+const pressureScale = (p) => 0.3 + 1.4 * p;
+const MAX_PRESSURE_SCALE = pressureScale(1);
+/** 경계 상자에 더할 선 굵기의 절반 (필압 선은 가장 굵을 때 기준) */
+const strokePad = (s) => ((s?.width || 0) / 2) * (s && hasPressure(s) ? MAX_PRESSURE_SCALE : 1);
+const pressurePen = (s, common) => {
+  const g = svgEl('g', { fill: 'none' });
+  const pts = s.points;
+  const width = (i) => round(Math.max(0.3, s.width * pressureScale(pts[i][2] ?? 0.5)));
+  const add = (d, i) => g.append(svgEl('path', { ...common, d, 'stroke-width': width(i) }));
+  if (pts.length < 3) {
+    add(pathOf(pts), pts.length - 1);
+    return g;
+  }
+  const mid = (i) => [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2];
+  add(`M${pts[0][0]} ${pts[0][1]}L${mid(0).join(' ')}`, 0);
+  for (let i = 1; i < pts.length - 1; i++) {
+    add(`M${mid(i - 1).join(' ')}Q${pts[i][0]} ${pts[i][1]} ${mid(i).join(' ')}`, i);
+  }
+  const n = pts.length - 1;
+  add(`M${mid(n - 1).join(' ')}L${pts[n][0]} ${pts[n][1]}`, n);
+  return g;
+};
+
+const TEXT_FONT ='"Noto Sans KR", "Malgun Gothic", sans-serif';
 
 // ---------- 화살표·연결선 ----------
 // { type: 'arrow', points: [[x1, y1], [x2, y2]], from, to, head, stroke, width }
@@ -210,6 +238,8 @@ const drawShape = (s, lookup = shapeLookup) => {
       return g;
     }
     case 'pen':
+      if (hasPressure(s)) return pressurePen(s, common);
+      return svgEl('path', { ...common, d: pathOf(s.points), fill: 'none' });
     case 'line':
       return svgEl('path', { ...common, d: pathOf(s.points), fill: 'none' });
     case 'rect':
@@ -242,6 +272,12 @@ const buildShapeNode = (id, s, lookup = shapeLookup) => {
     const [a, b] = arrowEnds(s, lookup);
     g.append(svgEl('path', {
       d: `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`, stroke: 'transparent', fill: 'none', 'stroke-width': Math.max((s.width || 1) + 8, 12),
+    }));
+  } else if (hasPressure(s)) {
+    // 조각마다 굵기가 달라 복제 대신 곡선 하나로 넓게 잡는다
+    g.append(svgEl('path', {
+      d: pathOf(s.points), stroke: 'transparent', fill: 'none', 'stroke-linecap': 'round',
+      'stroke-width': Math.max(s.width * MAX_PRESSURE_SCALE + 8, 12),
     }));
   } else if (s.type !== 'text' && s.type !== 'image') {
     const hit = visible.cloneNode(true);
@@ -329,7 +365,7 @@ const bboxOf = (ids) => {
     const g = nodes.get(id)?.g;
     if (!g) continue;
     const b = g.firstChild.getBBox();
-    const pad = (shapes.get(id)?.width || 0) / 2;
+    const pad = strokePad(shapes.get(id));
     const cur = { x1: b.x - pad, y1: b.y - pad, x2: b.x + b.width + pad, y2: b.y + b.height + pad };
     box = box ? {
       x1: Math.min(box.x1, cur.x1), y1: Math.min(box.y1, cur.y1), x2: Math.max(box.x2, cur.x2), y2: Math.max(box.y2, cur.y2),
@@ -387,7 +423,7 @@ const scaleShape = (s, ax, ay, sx, sy) => {
   const m = { ...s };
   const fx = (x) => round(ax + (x - ax) * sx);
   const fy = (y) => round(ay + (y - ay) * sy);
-  if (s.points) m.points = s.points.map(([x, y]) => [fx(x), fy(y)]);
+  if (s.points) m.points = s.points.map(([x, y, ...rest]) => [fx(x), fy(y), ...rest]);
   if (BOXY.has(s.type)) {
     const x1 = fx(s.x);
     const x2 = fx(s.x + s.w);
@@ -621,6 +657,14 @@ const simplify = (pts, tol) => {
   return pts.filter((_, i) => keep[i]);
 };
 const round = (n) => Math.round(n * 10) / 10;
+/** 끄는 동안 사이사이 이벤트까지 (지원하지 않거나 비어 있으면 그 이벤트 하나) */
+const coalesced = (e) => { const list = e.getCoalescedEvents?.(); return list?.length ? list : [e]; };
+/** 펜 점 하나. pressure면 세기(0~1, 소수 둘째 자리)를 세 번째 값으로 */
+const penPoint = (p, e, pressure) => {
+  const pt = [round(p.x), round(p.y)];
+  if (pressure) pt.push(Math.round(Math.min(1, Math.max(0, e.pressure || 0)) * 100) / 100);
+  return pt;
+};
 
 // ---------- 마우스·펜 입력 ----------
 let spaceDown = false;
@@ -733,7 +777,9 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   const base = { stroke: style.stroke, width: style.width };
   if (tool === 'pen') {
-    gesture = { kind: 'draw', shape: { type: 'pen', ...base, points: [[round(p.x), round(p.y)]] } };
+    // 스타일러스면 점마다 누르는 세기를 함께 저장 ([x, y, 세기]). 마우스·손가락은 세기가 없으므로 [x, y]
+    const pressure = e.pointerType === 'pen';
+    gesture = { kind: 'draw', pressure, shape: { type: 'pen', ...base, points: [penPoint(p, e, pressure)] } };
   } else if (tool === 'line') {
     gesture = { kind: 'draw', start: p, shape: { type: 'line', ...base, points: [[p.x, p.y], [p.x, p.y]] } };
   } else if (tool === 'arrow') {
@@ -806,13 +852,12 @@ canvas.addEventListener('pointermove', (e) => {
     previewShapes(new Map([[g.id, s]]));
     showAttachTargets([s.from, s.to]);
   } else if (gesture.kind === 'erase') {
-    for (const ev of e.getCoalescedEvents?.() ?? [e]) eraseAt(ev.clientX, ev.clientY);
+    for (const ev of coalesced(e)) eraseAt(ev.clientX, ev.clientY);
   } else if (gesture.kind === 'draw') {
     const s = gesture.shape;
     if (s.type === 'pen') {
-      for (const ev of e.getCoalescedEvents?.() ?? [e]) {
-        const q = toWorld(ev.clientX, ev.clientY);
-        s.points.push([round(q.x), round(q.y)]);
+      for (const ev of coalesced(e)) {
+        s.points.push(penPoint(toWorld(ev.clientX, ev.clientY), ev, gesture.pressure));
       }
     } else if (s.type === 'arrow') {
       // 끝이 다른 도형 위에 있으면 그 도형에 붙인다 (표시: 도형 둘레에 점선)
@@ -873,7 +918,7 @@ const endGesture = () => {
         const s = shapes.get(id);
         if (!s) continue;
         const moved = { ...s };
-        if (s.points) moved.points = s.points.map(([x, y]) => [round(x + dx), round(y + dy)]);
+        if (s.points) moved.points = s.points.map(([x, y, ...rest]) => [round(x + dx), round(y + dy), ...rest]);
         if (s.x !== undefined) { moved.x = round(s.x + dx); moved.y = round(s.y + dy); }
         shapes.set(id, moved);
       }
@@ -918,7 +963,7 @@ canvas.addEventListener('pointercancel', endGesture);
 /** 도형을 옮기는 동안 거기 붙은 화살표도 내 화면에서 따라 그린다 (저장은 놓을 때) */
 const shifted = (s, dx, dy) => {
   const m = { ...s };
-  if (s.points) m.points = s.points.map(([x, y]) => [x + dx, y + dy]);
+  if (s.points) m.points = s.points.map(([x, y, ...rest]) => [x + dx, y + dy, ...rest]);
   if (s.x !== undefined) { m.x = s.x + dx; m.y = s.y + dy; }
   return m;
 };
@@ -1081,7 +1126,7 @@ const pasteItems = (items, offset) => {
   edit(() => {
     for (const { id, s } of items) {
       const c = { ...s };
-      if (c.points) c.points = c.points.map(([x, y]) => [move(x), move(y)]);
+      if (c.points) c.points = c.points.map(([x, y, ...rest]) => [move(x), move(y), ...rest]);
       if (c.x !== undefined) { c.x = move(c.x); c.y = move(c.y); }
       if (c.from) c.from = idMap.get(c.from);
       if (c.to) c.to = idMap.get(c.to);
@@ -1249,7 +1294,7 @@ const buildSvg = (list, { background = '#ffffff' } = {}) => {
     const el = drawShape(s, lookup);
     g.append(el);
     const b = el.getBBox();
-    const pad = (s.width || 0) / 2;
+    const pad = strokePad(s);
     const cur = [b.x - pad, b.y - pad, b.x + b.width + pad, b.y + b.height + pad];
     box = box ? [Math.min(box[0], cur[0]), Math.min(box[1], cur[1]), Math.max(box[2], cur[2]), Math.max(box[3], cur[3])] : cur;
   }
