@@ -93,6 +93,7 @@
         <svg viewBox="0 0 16 16"><rect x="2" y="2" width="8" height="7" rx="1"/><path d="M12.5 6v7.5M10 11l2.5 2.5L15 11"/></svg></button>
       <button type="button" id="delete" data-edit title="선택한 도형 삭제 (Delete)">
         <svg viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9"/></svg></button>
+      <button type="button" id="layers-toggle" class="wide" title="레이어 창 열기·닫기">레이어</button>
       <button type="button" id="undo" data-edit title="실행 취소 (Ctrl+Z)">↶</button>
       <button type="button" id="redo" data-edit title="다시 실행 (Ctrl+Y)">↷</button>
     </div>
@@ -118,6 +119,20 @@
         <button type="button" id="zoom-in" title="확대 (Ctrl+휠)">+</button>
         <button type="button" id="zoom-fit" class="wide" title="그림 전체 보기">맞추기</button>
       </div>
+      <section class="draw-layers" id="draw-layers" aria-label="레이어" hidden>
+        <header>
+          <b>레이어</b>
+          <button type="button" id="layer-add" title="레이어 추가 (지금 레이어 위에)">+</button>
+        </header>
+        <ol class="layer-list" id="layer-list"></ol>
+        <footer>
+          <button type="button" id="layer-up" title="지금 레이어를 위로">↑</button>
+          <button type="button" id="layer-down" title="지금 레이어를 아래로">↓</button>
+          <button type="button" id="layer-move-sel" class="wide" title="고른 도형을 지금 레이어로 옮기기">고른 도형 옮기기</button>
+          <button type="button" id="layer-delete" title="지금 레이어 삭제">
+            <svg viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9"/></svg></button>
+        </footer>
+      </section>
       <textarea class="draw-text-editor" id="text-editor" rows="1" hidden spellcheck="false" aria-label="글상자 입력"></textarea>
     </div>
   </main>

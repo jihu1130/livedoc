@@ -6,6 +6,11 @@
 //         | image (x, y, w, h, src: 서버에 올린 이미지 주소 /api/images/{id})
 // - order  (Y.Array): 도형 id 순서 (뒤에 있을수록 위에 그림)
 // - title  (Y.Text): 제목
+// - layers (Y.Map): 레이어 id → { name, hidden, locked }
+// - layerOrder (Y.Array): 레이어 id 순서 (아래 → 위)
+//   도형의 layer: 속한 레이어 id. 없으면(레이어 이전에 그린 그림) 기본 레이어, 지워진 레이어면 맨 아래 레이어로 본다.
+//   레이어를 한 번도 만들지 않은 그림은 layers가 비어 있고, 'base'("레이어 1") 하나가 있는 것으로 본다.
+//   그리는 순서 = 레이어 순서, 같은 레이어 안에서는 order 순서.
 // 도형 하나를 통째로 저장하므로 서로 다른 도형을 동시에 고쳐도 충돌하지 않는다.
 // 접속자 상태(Awareness)의 drawing: 지금 그리는 중인 도형 → 다른 사람 화면에 흐리게 보임
 // 좌표는 모두 "그림 좌표"(확대·이동과 무관). 화면 좌표와는 view { x, y, k }로 바꾼다.
@@ -31,28 +36,66 @@ const { roomId, access, initialTitle } = await openDocument('DRAW');
 const doc = new Y.Doc();
 const shapes = doc.getMap('shapes');
 const order = doc.getArray('order');
+const layers = doc.getMap('layers');
+const layerOrder = doc.getArray('layerOrder');
 const awareness = new Awareness(doc);
 // SAME_ACCOUNT: 같은 계정의 다른 창에서 한 편집도 이 창에서 되돌릴 수 있다
-const undoManager = new Y.UndoManager([shapes, order], { trackedOrigins: new Set([LOCAL, SAME_ACCOUNT]), captureTimeout: 0 });
+const undoManager = new Y.UndoManager([shapes, order, layers, layerOrder], { trackedOrigins: new Set([LOCAL, SAME_ACCOUNT]), captureTimeout: 0 });
 
 const newId = () => `${doc.clientID.toString(36)}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 const edit = (fn) => doc.transact(fn, LOCAL);
 
-/** 지금 그릴 순서대로 도형 id (순서 목록에 없는 도형도 뒤에 붙인다: 동시에 편집한 경우 대비) */
-const orderedIds = () => {
+// ---------- 레이어 (어느 문서에나 쓰도록 Yjs 타입을 받는다: 지금 문서·버전 미리보기) ----------
+const BASE_LAYER = 'base';
+/** 레이어 id 목록 (아래 → 위). 순서 목록에 없는 레이어는 위에 붙인다. 하나도 없으면 기본 레이어 하나 */
+const layerIdsOf = (lmap, larr) => {
   const seen = new Set();
   const ids = [];
-  for (const id of order.toArray()) {
-    if (shapes.has(id) && !seen.has(id)) { seen.add(id); ids.push(id); }
-  }
-  for (const id of shapes.keys()) if (!seen.has(id)) ids.push(id);
+  for (const id of larr.toArray()) if (lmap.has(id) && !seen.has(id)) { seen.add(id); ids.push(id); }
+  for (const id of lmap.keys()) if (!seen.has(id)) ids.push(id);
+  return ids.length ? ids : [BASE_LAYER];
+};
+const layerInfoOf = (lmap, id) => lmap.get(id) ?? { name: '레이어 1' };
+/** 도형이 속한 레이어. layer가 없으면(레이어 이전 그림) 기본 레이어, 그것도 지워졌으면 맨 아래 */
+const layerOfShape = (s, lids) => {
+  if (s?.layer && lids.includes(s.layer)) return s.layer;
+  return lids.includes(BASE_LAYER) ? BASE_LAYER : lids[0];
+};
+/** 도형 id를 레이어 순서로 (같은 레이어 안에서는 원래 순서 유지) */
+const sortByLayer = (ids, get, lids) => {
+  const rank = new Map(lids.map((l, i) => [l, i]));
+  const r = (id) => rank.get(layerOfShape(get(id), lids));
+  return ids.map((id, i) => [id, i]).sort((a, b) => r(a[0]) - r(b[0]) || a[1] - b[1]).map(([id]) => id);
+};
+/** ymap·yarr 순서대로 도형 id (순서 목록에 없는 도형도 뒤에 붙인다: 동시에 편집한 경우 대비) */
+const idsInOrder = (ymap, yarr) => {
+  const seen = new Set();
+  const ids = [];
+  for (const id of yarr.toArray()) if (ymap.has(id) && !seen.has(id)) { seen.add(id); ids.push(id); }
+  for (const id of ymap.keys()) if (!seen.has(id)) ids.push(id);
   return ids;
 };
+
+const layerIds = () => layerIdsOf(layers, layerOrder);
+const layerInfo = (id) => layerInfoOf(layers, id);
+const layerOf = (s) => layerOfShape(s, layerIds());
+let activeLayer = BASE_LAYER; // 새로 그리는 도형이 들어갈 레이어 (내 화면에서만)
+/** 지금 그릴 순서대로 도형 id (숨긴 레이어 포함) */
+const orderedIds = () => sortByLayer(idsInOrder(shapes, order), (id) => shapes.get(id), layerIds());
+const isHiddenShape = (id) => !!layerInfo(layerOf(shapes.get(id))).hidden;
+/** 누르기·고르기·지우기로 잡을 수 있는 도형 (숨기거나 잠근 레이어는 안 됨) */
+const pickable = (id) => {
+  const s = shapes.get(id);
+  if (!s) return false;
+  const info = layerInfo(layerOf(s));
+  return !info.hidden && !info.locked;
+};
+const pickableIds = () => orderedIds().filter(pickable);
 
 const addShape = (shape) => {
   const id = newId();
   edit(() => {
-    shapes.set(id, shape);
+    shapes.set(id, { ...shape, layer: activeLayer });
     order.push([id]);
   });
   return id;
@@ -332,7 +375,7 @@ const zoomAt = (k, clientX, clientY) => {
 // 그려진 도형 노드 캐시 (같은 내용이면 다시 만들지 않음)
 const nodes = new Map(); // id → { g, json }
 const render = () => {
-  const ids = orderedIds();
+  const ids = orderedIds().filter((id) => !isHiddenShape(id)); // 숨긴 레이어는 그리지 않는다
   const alive = new Set(ids);
   for (const [id, n] of nodes) {
     if (!alive.has(id)) { n.g.remove(); nodes.delete(id); }
@@ -352,8 +395,10 @@ const render = () => {
     }
     if (shapesLayer.children[i] !== n.g) shapesLayer.insertBefore(n.g, shapesLayer.children[i] ?? null);
   });
-  for (const id of [...selected]) if (!shapes.has(id)) selected.delete(id);
+  // 지워졌거나 숨기거나 잠근 레이어의 도형은 선택에서 뺀다
+  for (const id of [...selected]) if (!pickable(id)) selected.delete(id);
   renderSelection();
+  renderLayerPanel();
 };
 
 // ---------- 선택 ----------
@@ -457,7 +502,11 @@ const previewShapes = (over) => {
 const select = (ids) => {
   selected.clear();
   for (const id of ids) selected.add(id);
+  // 고른 도형이 모두 한 레이어에 있으면 그 레이어를 지금 레이어로
+  const ls = new Set([...selected].map((id) => layerOf(shapes.get(id))));
+  if (ls.size === 1) [activeLayer] = ls;
   renderSelection();
+  renderLayerPanel();
 };
 
 // ---------- 도구·스타일 ----------
@@ -583,7 +632,7 @@ undoManager.on('stack-item-added', updateToolbar);
 undoManager.on('stack-item-popped', updateToolbar);
 
 const fitView = () => {
-  const box = bboxOf(orderedIds());
+  const box = bboxOf(orderedIds().filter((id) => !isHiddenShape(id)));
   if (!box) { view.x = 40; view.y = 40; view.k = 1; applyView(); return; }
   const r = canvas.getBoundingClientRect();
   const pad = 40;
@@ -671,7 +720,8 @@ let spaceDown = false;
 let gesture = null; // 지금 하고 있는 동작
 const shapeIdAt = (clientX, clientY) => {
   const el = document.elementFromPoint(clientX, clientY);
-  return el && shapesLayer.contains(el) ? el.closest('[data-id]')?.dataset.id : null;
+  const id = el && shapesLayer.contains(el) ? el.closest('[data-id]')?.dataset.id : null;
+  return id && pickable(id) ? id : null;
 };
 /** 화살표를 붙일 수 있는 도형 (화살표끼리는 붙이지 않음) */
 const attachableAt = (clientX, clientY) => {
@@ -679,7 +729,7 @@ const attachableAt = (clientX, clientY) => {
   if (id && ATTACHABLE.has(shapes.get(id)?.type)) return id;
   // 채우기 없는 사각형·원·글상자는 안쪽을 눌러도 붙인다 (위에 있는 것부터)
   const p = toWorld(clientX, clientY);
-  const ids = orderedIds();
+  const ids = pickableIds();
   for (let i = ids.length - 1; i >= 0; i--) {
     const s = shapes.get(ids[i]);
     if (!['rect', 'ellipse', 'text', 'image'].includes(s.type)) continue;
@@ -768,6 +818,7 @@ canvas.addEventListener('pointerdown', (e) => {
     eraseAt(e.clientX, e.clientY);
     return;
   }
+  if (!activeLayerUsable()) return;
   if (tool === 'text') {
     e.preventDefault();
     const id = shapeIdAt(e.clientX, e.clientY);
@@ -816,7 +867,7 @@ canvas.addEventListener('pointermove', (e) => {
     const y2 = Math.max(g.start.y, p.y);
     Object.entries({ x: x1, y: y1, width: x2 - x1, height: y2 - y1 }).forEach(([k, v]) => g.box.setAttribute(k, v));
     // 상자에 걸친 도형을 모두 고른다
-    const hit = orderedIds().filter((id) => {
+    const hit = pickableIds().filter((id) => {
       const b = bboxOf([id]);
       return b && b.x2 >= x1 && b.x1 <= x2 && b.y2 >= y1 && b.y1 <= y2;
     });
@@ -1076,7 +1127,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === ' ') { spaceDown = true; canvas.classList.add('space'); e.preventDefault(); return; }
   if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
   if (mod && k === 'y') { e.preventDefault(); redo(); return; }
-  if (mod && k === 'a') { e.preventDefault(); setTool('select'); select(orderedIds()); return; }
+  if (mod && k === 'a') { e.preventDefault(); setTool('select'); select(pickableIds()); return; }
   if (mod && k === 'd') { e.preventDefault(); duplicateSelected(); return; }
   // Ctrl+] 한 칸 앞, Ctrl+[ 한 칸 뒤, Shift까지 누르면 맨 앞·맨 뒤 (자판 배치와 무관하게 e.code로)
   if (mod && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {
@@ -1120,7 +1171,7 @@ const copyPayload = () => {
 let pasteCount = 0;
 let lastClip = '';
 const pasteItems = (items, offset) => {
-  if (!role.canEdit() || !items.length) return;
+  if (!role.canEdit() || !items.length || !activeLayerUsable()) return;
   const idMap = new Map(items.map(({ id }) => [id, newId()]));
   const move = (x) => round(x + offset);
   edit(() => {
@@ -1130,6 +1181,7 @@ const pasteItems = (items, offset) => {
       if (c.x !== undefined) { c.x = move(c.x); c.y = move(c.y); }
       if (c.from) c.from = idMap.get(c.from);
       if (c.to) c.to = idMap.get(c.to);
+      c.layer = activeLayer; // 붙여넣은 도형은 지금 레이어로
       shapes.set(idMap.get(id), c);
       order.push([idMap.get(id)]);
     }
@@ -1179,6 +1231,182 @@ document.addEventListener('paste', (e) => {
   pasteItems(items.filter((it) => it && typeof it.id === 'string' && it.s && typeof it.s.type === 'string'), pasteCount * 20);
 });
 
+// ---------- 레이어 창 ----------
+// 숨기기·잠그기·이름·순서는 문서에 저장되어 모두에게 같게 보인다. "지금 레이어"만 창마다 다르다.
+/** 지금 레이어에 그릴 수 있는지 (숨기거나 잠갔으면 알려 주고 false) */
+function activeLayerUsable() {
+  const info = layerInfo(activeLayer);
+  if (info.hidden || info.locked) {
+    toast(`'${info.name}' 레이어가 ${info.hidden ? '숨겨져' : '잠겨'} 있어 그릴 수 없습니다.`);
+    return false;
+  }
+  return true;
+}
+/** 레이어를 처음 고칠 때 기본 레이어를 문서에 실제로 만든다 (edit 안에서 부른다) */
+const ensureLayers = () => {
+  if (layers.size) return;
+  layers.set(BASE_LAYER, { name: '레이어 1' });
+  layerOrder.push([BASE_LAYER]);
+};
+const setLayerOrder = (ids) => {
+  layerOrder.delete(0, layerOrder.length);
+  layerOrder.insert(0, ids);
+};
+const patchLayer = (id, patch) => edit(() => {
+  ensureLayers();
+  layers.set(id, { ...layerInfo(id), ...patch });
+});
+const addLayer = () => {
+  const ids = layerIds();
+  const used = new Set(ids.map((id) => layerInfo(id).name));
+  let n = ids.length + 1;
+  while (used.has(`레이어 ${n}`)) n++;
+  const id = newId();
+  edit(() => {
+    ensureLayers();
+    layers.set(id, { name: `레이어 ${n}` });
+    // 지금 레이어 바로 위에
+    const cur = layerIds().filter((l) => l !== id);
+    cur.splice(cur.indexOf(activeLayer) + 1, 0, id);
+    setLayerOrder(cur);
+  });
+  activeLayer = id;
+  renderLayerPanel();
+};
+const deleteLayer = (id) => {
+  const ids = layerIds();
+  if (ids.length <= 1) { toast('마지막 레이어는 지울 수 없습니다.'); return; }
+  const inside = orderedIds().filter((sid) => layerOf(shapes.get(sid)) === id);
+  const { name } = layerInfo(id);
+  if (inside.length && !confirm(`'${name}' 레이어와 그 안의 도형 ${inside.length}개를 지울까요?`)) return;
+  edit(() => {
+    ensureLayers();
+    deleteShapes(inside);
+    layers.delete(id);
+    setLayerOrder(ids.filter((l) => l !== id));
+  });
+  if (activeLayer === id) {
+    // 지운 레이어 바로 아래 레이어로 (맨 아래였으면 새 맨 아래)
+    const rest = ids.filter((l) => l !== id);
+    activeLayer = rest[Math.max(0, ids.indexOf(id) - 1)];
+  }
+  renderLayerPanel();
+};
+/** 레이어를 한 칸 위(+1)·아래(-1)로 */
+const moveLayer = (id, dir) => {
+  const ids = layerIds();
+  const i = ids.indexOf(id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  edit(() => { ensureLayers(); setLayerOrder(ids); });
+};
+/** 고른 도형을 레이어로 옮긴다 */
+const moveSelectionTo = (id) => {
+  if (!selected.size) { toast('옮길 도형을 먼저 고르세요.'); return; }
+  edit(() => {
+    ensureLayers();
+    for (const sid of selected) {
+      const s = shapes.get(sid);
+      if (s) shapes.set(sid, { ...s, layer: id });
+    }
+  });
+  activeLayer = id;
+  renderLayerPanel();
+};
+
+const ICON_EYE = '<svg viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>';
+const ICON_EYE_OFF = '<svg viewBox="0 0 16 16"><path d="M2 2l12 12M6.4 3.8A6.6 6.6 0 0 1 8 3.5c4.1 0 6.5 4.5 6.5 4.5a11 11 0 0 1-1.9 2.4M4.2 5.1A11 11 0 0 0 1.5 8S3.9 12.5 8 12.5a6.4 6.4 0 0 0 3-.8"/></svg>';
+const ICON_LOCK = '<svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>';
+const ICON_UNLOCK = '<svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 4.9-.7"/></svg>';
+
+let renamingLayer = null; // 이름을 고치는 중인 레이어 id
+function renderLayerPanel() {
+  const list = document.getElementById('layer-list');
+  if (!list) return;
+  const ids = layerIds();
+  if (!ids.includes(activeLayer)) activeLayer = ids[ids.length - 1];
+  const canEdit = role.canEdit();
+  const counts = new Map(ids.map((id) => [id, 0]));
+  for (const s of shapes.values()) { const l = layerOf(s); counts.set(l, counts.get(l) + 1); }
+  const rows = [...ids].reverse().map((id) => {
+    const info = layerInfo(id);
+    const li = document.createElement('li');
+    li.dataset.layer = id;
+    li.className = [id === activeLayer && 'on', info.hidden && 'hidden-layer'].filter(Boolean).join(' ');
+    li.innerHTML = `
+      <button type="button" class="layer-eye" data-act="hide" title="${info.hidden ? '보이기' : '숨기기'}" aria-pressed="${!!info.hidden}">${info.hidden ? ICON_EYE_OFF : ICON_EYE}</button>
+      <button type="button" class="layer-lock" data-act="lock" title="${info.locked ? '잠금 풀기' : '잠그기'}" aria-pressed="${!!info.locked}">${info.locked ? ICON_LOCK : ICON_UNLOCK}</button>
+      <span class="layer-name"></span><small class="layer-count"></small>`;
+    li.querySelector('.layer-count').textContent = counts.get(id);
+    const name = li.querySelector('.layer-name');
+    if (renamingLayer === id && canEdit) {
+      const input = Object.assign(document.createElement('input'), { value: info.name, maxLength: 40, className: 'layer-rename' });
+      name.replaceWith(input);
+      setTimeout(() => { input.focus(); input.select(); }, 0);
+    } else {
+      name.textContent = info.name;
+      name.title = canEdit ? '두 번 눌러 이름 바꾸기' : '';
+    }
+    for (const b of li.querySelectorAll('[data-act]')) b.disabled = !canEdit;
+    return li;
+  });
+  list.replaceChildren(...rows);
+  const i = ids.indexOf(activeLayer);
+  document.getElementById('layer-up').disabled = !canEdit || i === ids.length - 1;
+  document.getElementById('layer-down').disabled = !canEdit || i === 0;
+  document.getElementById('layer-delete').disabled = !canEdit || ids.length <= 1;
+  document.getElementById('layer-move-sel').disabled = !canEdit || !selected.size;
+  document.getElementById('layer-add').disabled = !canEdit;
+}
+{
+  const panel = document.getElementById('draw-layers');
+  const list = document.getElementById('layer-list');
+  const toggle = document.getElementById('layers-toggle');
+  toggle.addEventListener('click', () => {
+    panel.hidden = !panel.hidden;
+    toggle.classList.toggle('on', !panel.hidden);
+    renderLayerPanel();
+  });
+  const finishRename = (input, save) => {
+    const id = renamingLayer;
+    renamingLayer = null;
+    const name = input.value.trim();
+    if (save && name && name !== layerInfo(id).name) patchLayer(id, { name });
+    renderLayerPanel();
+  };
+  list.addEventListener('click', (e) => {
+    const li = e.target.closest('li[data-layer]');
+    if (!li || e.target.closest('.layer-rename')) return;
+    const id = li.dataset.layer;
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'hide') patchLayer(id, { hidden: !layerInfo(id).hidden });
+    else if (act === 'lock') patchLayer(id, { locked: !layerInfo(id).locked });
+    activeLayer = id;
+    renderLayerPanel();
+  });
+  list.addEventListener('dblclick', (e) => {
+    const li = e.target.closest('li[data-layer]');
+    if (!li || e.target.closest('[data-act]') || !role.canEdit()) return;
+    renamingLayer = li.dataset.layer;
+    renderLayerPanel();
+  });
+  list.addEventListener('keydown', (e) => {
+    if (!e.target.classList.contains('layer-rename')) return;
+    e.stopPropagation();
+    if (e.key === 'Enter' && !e.isComposing) finishRename(e.target, true);
+    if (e.key === 'Escape') finishRename(e.target, false);
+  });
+  list.addEventListener('focusout', (e) => {
+    if (e.target.classList.contains('layer-rename') && renamingLayer) finishRename(e.target, true);
+  });
+  document.getElementById('layer-add').addEventListener('click', () => { if (role.canEdit()) addLayer(); });
+  document.getElementById('layer-delete').addEventListener('click', () => { if (role.canEdit()) deleteLayer(activeLayer); });
+  document.getElementById('layer-up').addEventListener('click', () => { if (role.canEdit()) moveLayer(activeLayer, 1); });
+  document.getElementById('layer-down').addEventListener('click', () => { if (role.canEdit()) moveLayer(activeLayer, -1); });
+  document.getElementById('layer-move-sel').addEventListener('click', () => { if (role.canEdit()) moveSelectionTo(activeLayer); });
+}
+
 // ---------- 이미지 넣기 (툴바 버튼, 붙여넣기, 끌어다 놓기) ----------
 // 파일은 서버에 올리고(문서와 같은 이미지 저장소) 그림에는 주소만 넣는다
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -1207,7 +1435,7 @@ const uploadImage = async (file) => {
 };
 /** 이미지들을 at(그림 좌표) 가운데에 넣고 고른다. 여러 장이면 조금씩 비켜서 */
 const insertImages = async (files, at) => {
-  if (!role.canEdit() || !files.length) return;
+  if (!role.canEdit() || !files.length || !activeLayerUsable()) return;
   commitText();
   toast(files.length > 1 ? `이미지 ${files.length}장을 올리는 중...` : '이미지를 올리는 중...');
   const ids = [];
@@ -1265,6 +1493,7 @@ const applyRole = () => {
     if (!['select', 'hand'].includes(tool)) setTool('hand');
   }
   updateToolbar();
+  renderLayerPanel();
 };
 const role = createRole(access.role, applyRole);
 applyRole();
@@ -1277,6 +1506,8 @@ const ytitle = bindTitle(doc, titleInput, '제목 없는 그림');
 // ---------- 그리기 반영 ----------
 shapes.observe(render);
 order.observe(render);
+layers.observe(render);
+layerOrder.observe(render);
 applyView();
 new ResizeObserver(() => presence?.renderPointers()).observe(canvas);
 
@@ -1308,11 +1539,14 @@ const buildSvg = (list, { background = '#ffffff' } = {}) => {
   for (const s of list) svg.append(drawShape(s, lookup));
   return { svg, width: w, height: h };
 };
-const shapeList = (ymap, yarr) => {
-  const seen = new Set();
-  const list = [];
-  for (const id of yarr.toArray()) if (ymap.has(id) && !seen.has(id)) { seen.add(id); list.push(ymap.get(id)); }
-  for (const [id, s] of ymap.entries()) if (!seen.has(id)) list.push(s);
+/** 그 문서의 도형 목록 (레이어 순서대로, 숨긴 레이어는 뺌). 화살표는 숨긴 도형에도 붙은 자리를 그대로 쓴다 */
+const shapeList = (src) => {
+  const ymap = src.getMap('shapes');
+  const lmap = src.getMap('layers');
+  const lids = layerIdsOf(lmap, src.getArray('layerOrder'));
+  const ids = sortByLayer(idsInOrder(ymap, src.getArray('order')), (id) => ymap.get(id), lids)
+    .filter((id) => !layerInfoOf(lmap, layerOfShape(ymap.get(id), lids)).hidden);
+  const list = ids.map((id) => ymap.get(id));
   list.lookup = (id) => ymap.get(id);
   return list;
 };
@@ -1328,7 +1562,7 @@ setupVersions({
     const title = document.createElement('h1');
     title.className = 'version-doc-title';
     title.textContent = vdoc.getText('title').toString().trim() || '제목 없는 그림';
-    const list = shapeList(vdoc.getMap('shapes'), vdoc.getArray('order'));
+    const list = shapeList(vdoc);
     const { svg } = buildSvg(list);
     svg.classList.add('version-draw');
     svg.removeAttribute('width');
@@ -1344,6 +1578,8 @@ setupVersions({
   restore: (vdoc) => {
     replaceMap(shapes, vdoc.getMap('shapes'));
     replaceArray(order, vdoc.getArray('order'));
+    replaceMap(layers, vdoc.getMap('layers'));
+    replaceArray(layerOrder, vdoc.getArray('layerOrder'));
     replaceText(doc.getText('title'), vdoc.getText('title'));
   },
 });
@@ -1376,7 +1612,7 @@ setupExportMenu([
     label: 'PNG 이미지',
     hint: '흰 배경, 2배 해상도',
     run: async () => {
-      const { svg, width, height } = buildSvg(shapeList(shapes, order));
+      const { svg, width, height } = buildSvg(shapeList(doc));
       await inlineImages(svg);
       const img = new Image();
       const url = URL.createObjectURL(new Blob([svgText(svg)], { type: 'image/svg+xml' }));
@@ -1398,7 +1634,7 @@ setupExportMenu([
     label: 'SVG',
     hint: '확대해도 깨지지 않는 벡터 그림',
     run: async () => {
-      const { svg } = buildSvg(shapeList(shapes, order), { background: null });
+      const { svg } = buildSvg(shapeList(doc), { background: null });
       await inlineImages(svg);
       downloadBlob(new Blob([svgText(svg)], { type: 'image/svg+xml' }), fileNameOf(exportTitle(), 'svg'));
     },

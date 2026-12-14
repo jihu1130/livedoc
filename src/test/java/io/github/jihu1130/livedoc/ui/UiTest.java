@@ -452,4 +452,62 @@ class UiTest {
         dragOnCanvas(page, 100, 300, 400, 320);
         assertEquals(List.of("g", "path"), shapeTags(page));
     }
+
+    /** 레이어 창의 한 줄 (이름으로) */
+    Locator layerRow(Page page, String name) {
+        return page.locator("#layer-list li", new Page.LocatorOptions().setHas(
+                page.locator(".layer-name", new Page.LocatorOptions().setHasText(Pattern.compile("^" + name + "$")))));
+    }
+
+    @Test
+    void 그림판_레이어_추가_순서_숨기기_잠그기_삭제() throws Exception {
+        String room = createDoc("DRAW");
+        Page a = open(room);
+        Page b = open(room);
+        // 레이어 1에 사각형
+        a.locator("[data-tool=rect]").click();
+        dragOnCanvas(a, 200, 150, 320, 240);
+        a.locator("#layers-toggle").click();
+        assertThat(a.locator("#layer-list li")).hasCount(1);
+
+        // 레이어 2를 만들고 원을 그리면 레이어 2에 들어가 위에 그려진다
+        a.locator("#layer-add").click();
+        assertThat(a.locator("#layer-list li").first()).containsText("레이어 2");
+        a.locator("[data-tool=ellipse]").click();
+        dragOnCanvas(a, 260, 190, 380, 280);
+        assertThat(layerRow(a, "레이어 2").locator(".layer-count")).hasText("1");
+        assertEquals(List.of("rect", "ellipse"), shapeTags(a));
+
+        // 레이어 2를 아래로 내리면 원이 뒤로 (다른 사람 화면도)
+        a.locator("#layer-down").click();
+        assertEquals(List.of("ellipse", "rect"), shapeTags(a));
+        b.waitForFunction("() => [...document.querySelectorAll('#shapes > g')].map(g => g.firstChild.tagName).join() === 'ellipse,rect'");
+
+        // 레이어 1 숨기기: 사각형이 안 보이고, 지금 레이어가 숨겨져 있으면 그릴 수 없다
+        layerRow(a, "레이어 1").locator("[data-act=hide]").click();
+        assertEquals(List.of("ellipse"), shapeTags(a));
+        a.locator("[data-tool=rect]").click();
+        dragOnCanvas(a, 450, 150, 520, 220);
+        assertThat(a.locator("#toast")).containsText("숨겨져");
+        assertEquals(List.of("ellipse"), shapeTags(a));
+        layerRow(a, "레이어 1").locator("[data-act=hide]").click();
+
+        // 레이어 2 잠그기: 전체 선택에 잡히지 않는다
+        layerRow(a, "레이어 2").locator("[data-act=lock]").click();
+        a.locator("[data-tool=select]").click();
+        a.keyboard().press("Control+a");
+        assertThat(a.locator("#selection .sel-box")).hasCount(1);
+        layerRow(a, "레이어 2").locator("[data-act=lock]").click();
+
+        // 레이어 2 삭제(안의 원도 함께), 실행 취소로 되살리기
+        a.onceDialog(d -> d.accept());
+        layerRow(a, "레이어 2").click();
+        a.locator("#layer-delete").click();
+        assertThat(a.locator("#layer-list li")).hasCount(1);
+        assertEquals(List.of("rect"), shapeTags(a));
+        a.keyboard().press("Escape");
+        a.keyboard().press("Control+z");
+        assertThat(a.locator("#layer-list li")).hasCount(2);
+        assertEquals(List.of("ellipse", "rect"), shapeTags(a));
+    }
 }
