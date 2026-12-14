@@ -11,13 +11,25 @@ import org.springframework.data.repository.query.Param;
 public interface DocumentRepository extends JpaRepository<Document, String> {
 
     /** 내가 만든 문서 (제목에 q가 들어간 것, q는 소문자 %검색어% 형태) */
-    @Query("select d from Document d where d.ownerId = :userId and lower(coalesce(d.title, '')) like :q")
+    @Query("select d from Document d where d.ownerId = :userId and d.deletedAt is null"
+            + " and lower(coalesce(d.title, '')) like :q")
     Page<Document> findOwned(@Param("userId") Long userId, @Param("q") String q, Pageable pageable);
 
     /** 소유자가 나를 회원으로 등록한 문서 */
     @Query("select d from Document d where d.roomId in (select m.roomId from DocMember m where m.userId = :userId)"
-            + " and lower(coalesce(d.title, '')) like :q")
+            + " and d.deletedAt is null and lower(coalesce(d.title, '')) like :q")
     Page<Document> findShared(@Param("userId") Long userId, @Param("q") String q, Pageable pageable);
+
+    /** 내 휴지통 (제목에 q가 들어간 것) */
+    @Query("select d from Document d where d.ownerId = :userId and d.deletedAt is not null"
+            + " and lower(coalesce(d.title, '')) like :q")
+    Page<Document> findTrashed(@Param("userId") Long userId, @Param("q") String q, Pageable pageable);
+
+    /** before보다 먼저 휴지통에 들어간 문서 id (영구 삭제 대상) */
+    @Query("select d.roomId from Document d where d.deletedAt < :before")
+    java.util.List<String> findIdsTrashedBefore(@Param("before") java.time.LocalDateTime before);
+
+    boolean existsByRoomIdAndDeletedAtIsNull(String roomId);
 
     /** 수정 시각이 없는 예전 문서는 만든 시각으로 채운다 (정렬용) */
     @Modifying

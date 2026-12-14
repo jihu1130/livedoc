@@ -31,6 +31,7 @@
       <div class="tabs library-tabs" role="tablist">
         <button class="tab active" type="button" role="tab" data-filter="owned" aria-selected="true">내가 만든 문서</button>
         <button class="tab" type="button" role="tab" data-filter="shared" aria-selected="false">공유받은 문서</button>
+        <button class="tab" type="button" role="tab" data-filter="trash" aria-selected="false">휴지통</button>
       </div>
       <input class="library-search" id="search" type="search" placeholder="제목으로 찾기" aria-label="제목으로 찾기" maxlength="100">
       <select class="library-sort" id="sort" aria-label="정렬">
@@ -53,12 +54,12 @@
 
   <dialog class="share-dialog confirm-dialog" id="confirm">
     <form method="dialog">
-      <h2>문서를 삭제할까요?</h2>
-      <p><b id="confirm-title"></b> 문서와 그 안의 내용·이미지·공유 설정이 모두 지워집니다. <b>되돌릴 수 없습니다.</b></p>
-      <p class="hint">지금 이 문서를 보고 있는 사람의 화면도 닫힙니다.</p>
+      <h2 id="confirm-heading">문서를 휴지통으로 보낼까요?</h2>
+      <p><b id="confirm-title"></b> <span id="confirm-body"></span></p>
+      <p class="hint" id="confirm-hint"></p>
       <div class="confirm-actions">
         <button class="btn" value="cancel">취소</button>
-        <button class="btn danger" value="ok">삭제</button>
+        <button class="btn danger" value="ok" id="confirm-ok">휴지통으로</button>
       </div>
     </form>
   </dialog>

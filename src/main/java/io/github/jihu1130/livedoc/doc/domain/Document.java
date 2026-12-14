@@ -39,6 +39,12 @@ public class Document {
     /** 마지막으로 내용이 바뀐 시각 (1분 단위로 갱신) */
     private LocalDateTime updatedAt;
 
+    /**
+     * 휴지통으로 보낸 시각 (null이면 휴지통이 아님). 휴지통의 문서는 아무도 열 수 없고 목록에도 나오지 않는다.
+     * 소유자가 되살리거나, 30일이 지나면 내용까지 영구 삭제된다
+     */
+    private LocalDateTime deletedAt;
+
     protected Document() {
     }
 
@@ -92,5 +98,21 @@ public class Document {
 
     public void markUpdated() {
         this.updatedAt = LocalDateTime.now();
+    }
+
+    public LocalDateTime getDeletedAt() {
+        return deletedAt;
+    }
+
+    public boolean isTrashed() {
+        return deletedAt != null;
+    }
+
+    public void moveToTrash() {
+        this.deletedAt = LocalDateTime.now();
+    }
+
+    public void restore() {
+        this.deletedAt = null;
     }
 }

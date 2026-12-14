@@ -47,4 +47,16 @@ public class DocLibraryController {
         if (q.length() > 100) q = q.substring(0, 100);
         return ResponseEntity.ok(library.list(userId, f, q, s, Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE)));
     }
+
+    /** 내 휴지통 (휴지통에 넣은 순서, 새것부터). q: 제목 검색 */
+    @GetMapping("/api/me/trash")
+    public ResponseEntity<DocLibraryService.TrashResult> trash(@RequestParam(defaultValue = "") String q,
+                                                               @RequestParam(defaultValue = "0") int page,
+                                                               @RequestParam(defaultValue = "20") int size,
+                                                               HttpServletRequest http) {
+        Long userId = AuthController.currentUserId(http);
+        if (userId == null) return ResponseEntity.status(401).build();
+        if (q.length() > 100) q = q.substring(0, 100);
+        return ResponseEntity.ok(library.trash(userId, q, Math.max(page, 0), Math.clamp(size, 1, MAX_PAGE_SIZE)));
+    }
 }

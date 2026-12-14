@@ -68,8 +68,7 @@ public class DocLibraryService {
 
     @Transactional(readOnly = true)
     public Result list(Long userId, Filter filter, String query, SortBy sortBy, int page, int size) {
-        String q = "%" + (query == null ? "" : query.strip().toLowerCase()
-                .replace("\\", "").replace("%", "").replace("_", "")) + "%";
+        String q = likePattern(query);
         PageRequest pageable = PageRequest.of(page, size, sortBy.sort);
         Page<Document> result = filter == Filter.OWNED
                 ? documents.findOwned(userId, q, pageable)
@@ -100,14 +99,80 @@ public class DocLibraryService {
         documents.findById(roomId).ifPresent(d -> d.setTitle(value));
     }
 
-    /** 문서와 그 내용·이미지·회원 등록·최근 기록을 모두 지운다 (소유자만) */
+    // ---------- 휴지통 ----------
+
+    /** 휴지통에서 영구 삭제되기까지 */
+    @org.springframework.beans.factory.annotation.Value("${livedoc.trash.keep:30d}")
+    private java.time.Duration trashKeep = java.time.Duration.ofDays(30);
+
+    /** 휴지통 목록의 한 줄 (purgeAt: 영구 삭제될 시각) */
+    public record TrashItem(String roomId, String type, String title, LocalDateTime deletedAt, LocalDateTime purgeAt) {}
+
+    public record TrashResult(List<TrashItem> items, int page, int totalPages, long total) {}
+
+    /** 문서를 휴지통으로 (소유자만). 내용은 그대로 두고 아무도 열 수 없게 한다 */
     @Transactional
-    public void delete(String roomId, Long userId) {
+    public void moveToTrash(String roomId, Long userId) {
+        Document doc = ownDocument(roomId, userId, "문서를 만든 사람만 삭제할 수 있습니다.");
+        if (doc.isTrashed()) throw new AccessException(404, "문서를 찾을 수 없습니다.");
+        doc.moveToTrash();
+    }
+
+    /** 휴지통의 문서를 되살린다 (소유자만) */
+    @Transactional
+    public void restore(String roomId, Long userId) {
+        Document doc = ownDocument(roomId, userId, "문서를 만든 사람만 되살릴 수 있습니다.");
+        if (!doc.isTrashed()) throw new AccessException(409, "휴지통에 있는 문서가 아닙니다.");
+        doc.restore();
+    }
+
+    /** 휴지통의 문서를 바로 영구 삭제 (소유자만, 휴지통에 있는 것만) */
+    @Transactional
+    public void deleteForever(String roomId, Long userId) {
+        Document doc = ownDocument(roomId, userId, "문서를 만든 사람만 삭제할 수 있습니다.");
+        if (!doc.isTrashed()) throw new AccessException(409, "먼저 휴지통으로 보내야 영구 삭제할 수 있습니다.");
+        purge(doc);
+    }
+
+    @Transactional(readOnly = true)
+    public TrashResult trash(Long userId, String query, int page, int size) {
+        Page<Document> result = documents.findTrashed(userId, likePattern(query),
+                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "deletedAt").and(Sort.by("roomId"))));
+        List<TrashItem> items = result.getContent().stream().map(d -> new TrashItem(
+                d.getRoomId(), d.getType().name(), d.getTitle() == null ? "" : d.getTitle(),
+                d.getDeletedAt(), d.getDeletedAt().plus(trashKeep))).toList();
+        return new TrashResult(items, result.getNumber(), Math.max(result.getTotalPages(), 1), result.getTotalElements());
+    }
+
+    /** 휴지통에 들어간 지 설정한 기간(livedoc.trash.keep, 기본 30일)이 지난 문서를 영구 삭제하고 개수를 돌려준다 */
+    @Transactional
+    public int purgeExpired() {
+        return purgeExpired(trashKeep);
+    }
+
+    /** 휴지통에 들어간 지 keep이 지난 문서를 영구 삭제하고 개수를 돌려준다 */
+    @Transactional
+    public int purgeExpired(java.time.Duration keep) {
+        List<String> ids = documents.findIdsTrashedBefore(LocalDateTime.now().minus(keep));
+        documents.findAllById(ids).forEach(this::purge);
+        return ids.size();
+    }
+
+    private Document ownDocument(String roomId, Long userId, String forbidden) {
         Document doc = documents.findById(roomId)
                 .orElseThrow(() -> new AccessException(404, "문서를 찾을 수 없습니다."));
-        if (userId == null || !userId.equals(doc.getOwnerId())) {
-            throw new AccessException(403, "문서를 만든 사람만 삭제할 수 있습니다.");
-        }
+        if (userId == null || !userId.equals(doc.getOwnerId())) throw new AccessException(403, forbidden);
+        return doc;
+    }
+
+    private static String likePattern(String query) {
+        return "%" + (query == null ? "" : query.strip().toLowerCase()
+                .replace("\\", "").replace("%", "").replace("_", "")) + "%";
+    }
+
+    /** 문서와 그 내용·이미지·회원 등록·최근 기록·버전을 모두 지운다 */
+    private void purge(Document doc) {
+        String roomId = doc.getRoomId();
         updates.deleteAllInRoom(roomId);
         images.deleteAllInRoom(roomId);
         members.deleteAllInRoom(roomId);

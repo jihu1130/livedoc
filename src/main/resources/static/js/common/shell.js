@@ -108,7 +108,13 @@ export const openDocument = async (type) => {
   // 확인 실패(서버 끊김 등)면 일단 보기 전용으로 연결을 시도하고, 서버가 알려주는 권한을 따른다
   const access = await docAccess(roomId).catch(() => ({ exists: true, role: 'VIEWER', type }));
   if (!access.exists) {
-    showNotFound();
+    if (access.trashed) {
+      showBlocked('휴지통에 있는 문서입니다',
+        '삭제된 문서라 열 수 없습니다. 문서를 만든 사람이 내 문서함의 휴지통에서 30일 안에 되살릴 수 있습니다.',
+        ['/docs.html', '내 문서함으로']);
+    } else {
+      showNotFound();
+    }
     throw new Error('document not found');
   }
   if (!access.role) {

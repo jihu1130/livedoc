@@ -125,7 +125,9 @@
 - **내 문서함** (`/docs.html`, 로그인 필요. 첫 화면 오른쪽 위 '내 문서함')
   - **내가 만든 문서** / **공유받은 문서**(소유자가 공유 설정에서 내 아이디를 등록한 문서)를 나눠 봅니다. 공유받은 문서는 내 권한(편집 가능 / 보기 전용)이 함께 보입니다.
   - 제목으로 찾기, 최근 수정 순 / 만든 날짜 순 / 제목 순 정렬, 20개씩 페이지.
-  - 링크 복사, **삭제**(만든 사람만). 삭제하면 내용·이미지·공유 설정·최근 문서 기록까지 지워지고 되돌릴 수 없으며, 그 문서를 보고 있던 사람의 화면은 '없는 문서'로 바뀝니다.
+  - 링크 복사, **삭제**(만든 사람만). 삭제하면 **휴지통**으로 옮겨집니다. 그 문서를 보고 있던 사람의 화면은 닫히고, 링크로 열면 '휴지통에 있는 문서'라고 나옵니다.
+  - **휴지통** 탭: 지운 문서가 30일 동안 남습니다(목록에 남은 날 표시). 되살리기, 영구 삭제(내용·이미지·버전·공유 설정까지, 되돌릴 수 없음). 30일이 지나면 서버가 켤 때와 매일 새벽 4시에 영구 삭제합니다(설정: `livedoc.trash.keep`, `livedoc.trash.purge-cron`, `livedoc.trash.purge-on-startup`).
+  - 휴지통의 문서는 소유자도 열 수 없고, 문서함·최근 문서·이미지·공유 설정에서도 빠집니다.
   - 제목은 Yjs 문서 안에 있어서, 편집 권한이 있는 사람이 문서를 열거나 제목을 고치면 브라우저가 서버에 알려줍니다. 한 번도 열지 않은 예전 문서는 '제목 없는 문서'로 보입니다.
   - 수정 시각은 내용이 바뀔 때 1분에 한 번 정도 기록합니다.
 - **문서 권한** (로그인해서 만든 문서만)
@@ -170,7 +172,7 @@ http://localhost:8888 에서 새 문서를 만들거나 문서 코드로 들어�
 | 테스트 | 확인하는 것 |
 |---|---|
 | `js/JsModuleTests` | `src/test/js/*.test.js`를 GraalJS로 실행(Node 필요 없음). 정렬·필터·조건부 서식·차트 계산(`data.test.js`), 머리글·바닥글(`headers.test.js`), 수식 계산: 연산 우선순위, 함수, 오류 표시, 다른 시트 참조, 시트 이름 바꾸기·삭제와 행·열 삽입에 맞춘 참조 고치기, 숫자 표시 |
-| `api/DocAccessApiTest` | 실제 서버에 여러 '브라우저'로 접속해 권한 확인: 손님 문서·가져오기, 링크 권한, 회원 등록, 소유자만 공유 설정, 소유권 넘기기, 삭제, 이미지 올리기·보기, 가입·로그인 |
+| `api/DocAccessApiTest` | 실제 서버에 여러 '브라우저'로 접속해 권한 확인: 손님 문서·가져오기, 링크 권한, 회원 등록, 소유자만 공유 설정, 소유권 넘기기, 삭제·휴지통(되살리기·영구 삭제·기간 지나면 정리), 이미지 올리기·보기·다른 문서로 복사, 가입·로그인 |
 | `ui/UiTest` | 설치된 Edge·Chrome을 화면 없이 띄워 사람처럼 눌러 보기: 스프레드시트 수식·정렬·조건부 서식·필터·차트, 시트 추가와 시트 사이 참조, 두 사람 동시 편집과 각자의 실행 취소, 문서 쪽 나눔과 머리글·바닥글(다른 사람 화면 포함), 오른쪽 클릭으로 쪽 삭제·되돌리기, 그림판 사각형 그리기·실행 취소, 세 화면의 사용법 창(처음 한 번 저절로, 버튼으로 다시). Edge·Chrome이 없으면 건너뜁니다. 페이지가 라이브러리를 인터넷(esm.sh)에서 불러오므로 인터넷 연결이 필요합니다. |
 | `api/RelayTest` | WebSocket 중계: 같은 브라우저·같은 회원의 다른 창은 `OWN_UPDATE`, 다른 사람은 `UPDATE`, 편집 저장 후 새 창에 전달, 보기 전용 편집 무시, 없는·권한 없는 문서 연결 끊기 |
 
@@ -276,8 +278,11 @@ WebSocket 연결 시 로그인 세션의 회원 id를 함께 넘겨받아(`HttpS
 | `POST /api/docs/{코드}/versions?auto=&name=&author=` | 버전 저장 (본문: Yjs 문서 전체, 편집 권한) — 자동 저장이 너무 잦으면 204 |
 | `GET /api/docs/{코드}/versions/{id}` | 버전 내용 (Yjs 업데이트) |
 | `PUT /api/docs/{코드}/title` | 지금 제목 알리기 `{title}` (편집 권한이 있을 때만 기록) |
-| `DELETE /api/docs/{코드}` | 문서 삭제 (소유자만) |
+| `DELETE /api/docs/{코드}` | 문서를 휴지통으로 (소유자만, 30일 안에 되살릴 수 있음) |
+| `POST /api/docs/{코드}/restore` | 휴지통의 문서 되살리기 (소유자만) |
+| `DELETE /api/docs/{코드}/permanent` | 휴지통의 문서 영구 삭제 (소유자만, 되돌릴 수 없음) |
 | `GET /api/me/docs?filter=owned\|shared&q=&sort=updated\|created\|title&page=&size=` | 내 문서함 목록 (로그인 필요) |
+| `GET /api/me/trash?q=&page=&size=` | 내 휴지통 (지운 순서, 새것부터). 항목마다 `deletedAt`, `purgeAt`(영구 삭제될 시각) |
 | `POST /api/docs/{코드}/images` | 이미지 올리기 (본문: 파일 그대로, `Content-Type: image/png` 등) → `{url}` |
 | `GET /api/images/{id}` | 이미지 보기 (그 문서를 열 수 있어야 함) |
 
@@ -291,7 +296,7 @@ src/main/java/io/github/jihu1130/livedoc/   # 기능별 패키지 → 그 안에
 │   └── SessionConfig.java         # 세션 쿠키(LIVEDOC_SESSION), '로그인 상태 유지' 쿠키
 ├── doc/                           # 문서 기능
 │   ├── controller/
-│   │   ├── DocApiController.java  # 문서 생성·존재 확인, 내 권한, 제목 기록, 삭제, 공유 설정 API
+│   │   ├── DocApiController.java  # 문서 생성·존재 확인, 내 권한, 제목 기록, 휴지통·되살리기·영구 삭제, 공유 설정 API
 │   │   ├── DocLibraryController.java # GET /api/me/docs (내 문서함 목록)
 │   │   ├── VersionController.java # 버전 저장·목록·내용
 │   │   ├── DocPageController.java # /doc/{코드} → 종류에 맞는 편집 화면
@@ -300,7 +305,7 @@ src/main/java/io/github/jihu1130/livedoc/   # 기능별 패키지 → 그 안에
 │   │   ├── DocService.java        # 문서 생성/종류/존재 확인/저장/스냅샷 교체, 기존 방 등록
 │   │   ├── DocAccessService.java  # 권한 계산, 공유 설정 변경
 │   │   ├── ImageService.java      # 이미지 형식·크기·권한 확인, 저장
-│   │   ├── DocLibraryService.java # 내 문서함 목록·검색·정렬, 제목 기록, 문서 삭제
+│   │   ├── DocLibraryService.java # 내 문서함 목록·검색·정렬, 제목 기록, 휴지통(보내기·되살리기·영구 삭제·기간 지난 것 정리)
 │   │   └── VersionService.java    # 버전 저장(자동 저장 간격·개수 정리), 목록, 내용
 │   ├── repository/                # DocumentRepository, DocUpdateRepository, DocMemberRepository, DocImageRepository, DocVersionRepository
 │   └── domain/
@@ -359,7 +364,7 @@ src/main/resources/
         │   ├── export.js          # 내보내기 메뉴, 파일 내려받기
         │   └── versions.js        # 버전 기록 창: 자동·직접 저장, 미리보기, 되돌리기
         ├── login.js               # 로그인 / 회원가입 동작
-        ├── docs.js                # 내 문서함: 목록, 검색·정렬, 링크 복사, 삭제
+        ├── docs.js                # 내 문서함: 목록, 검색·정렬, 링크 복사, 휴지통(보내기·되살리기·영구 삭제)
         ├── auth.js                # 로그인 상태, 상단 로그인 영역 (공통)
         ├── room.js                # 문서 종류, 생성·존재 확인·코드 해석 (공통)
         └── recent.js              # 최근 문서 기록 (로그인: 계정, 손님: 탭별 sessionStorage)

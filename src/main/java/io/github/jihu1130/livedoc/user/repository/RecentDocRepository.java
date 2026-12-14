@@ -14,7 +14,11 @@ public interface RecentDocRepository extends JpaRepository<RecentDoc, Long> {
 
     Optional<RecentDoc> findByUserIdAndRoomId(Long userId, String roomId);
 
-    Page<RecentDoc> findByUserIdOrderByVisitedAtDesc(Long userId, Pageable pageable);
+    /** 최근에 연 문서 (휴지통의 문서는 빼고) */
+    @Query("select r from RecentDoc r where r.userId = :userId"
+            + " and r.roomId not in (select d.roomId from Document d where d.deletedAt is not null)"
+            + " order by r.visitedAt desc")
+    Page<RecentDoc> findVisible(@Param("userId") Long userId, Pageable pageable);
 
     @Modifying
     @Query("delete from RecentDoc r where r.roomId = :roomId")

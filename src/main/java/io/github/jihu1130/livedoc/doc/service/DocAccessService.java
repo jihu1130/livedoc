@@ -43,7 +43,8 @@ public class DocAccessService {
     /** 이 회원(손님이면 null)의 문서 권한. 문서가 없거나 권한이 없으면 empty */
     @Transactional(readOnly = true)
     public Optional<DocRole> roleOf(String roomId, Long userId) {
-        return documents.findById(roomId).map(doc -> resolve(doc, userId));
+        // 휴지통의 문서는 아무도(소유자도) 열 수 없다. 되살리기는 DocLibraryService가 소유자를 직접 확인한다
+        return documents.findById(roomId).filter(doc -> !doc.isTrashed()).map(doc -> resolve(doc, userId));
     }
 
     private DocRole resolve(Document doc, Long userId) {
@@ -113,7 +114,8 @@ public class DocAccessService {
     @Transactional
     public void claim(String roomId, Long userId) {
         if (userId == null) throw new AccessException(401, "로그인이 필요합니다.");
-        Document doc = documents.findById(roomId).orElseThrow(() -> new AccessException(404, "문서를 찾을 수 없습니다."));
+        Document doc = documents.findById(roomId).filter(d -> !d.isTrashed())
+                .orElseThrow(() -> new AccessException(404, "문서를 찾을 수 없습니다."));
         if (doc.getOwnerId() != null || documents.claimIfOwnerless(roomId, userId) == 0) {
             throw new AccessException(409, "이미 소유자가 있는 문서입니다.");
         }
@@ -143,7 +145,8 @@ public class DocAccessService {
     }
 
     private Document ownedDocument(String roomId, Long userId) {
-        Document doc = documents.findById(roomId).orElseThrow(() -> new AccessException(404, "문서를 찾을 수 없습니다."));
+        Document doc = documents.findById(roomId).filter(d -> !d.isTrashed())
+                .orElseThrow(() -> new AccessException(404, "문서를 찾을 수 없습니다."));
         if (userId == null) throw new AccessException(401, "로그인이 필요합니다.");
         if (!userId.equals(doc.getOwnerId())) throw new AccessException(403, "문서 소유자만 공유 설정을 바꿀 수 있습니다.");
         return doc;

@@ -63,6 +63,7 @@ public class DocApiController {
         Long userId = AuthController.currentUserId(http);
         Map<String, Object> body = new HashMap<>();
         body.put("exists", docService.exists(roomId));
+        body.put("trashed", docService.isTrashed(roomId)); // 휴지통에 있으면 exists=false, trashed=true
         body.put("role", accessService.roleOf(roomId, userId).map(Enum::name).orElse(null));
         body.put("loggedIn", userId != null);
         body.put("type", docService.typeOf(roomId).map(Enum::name).orElse(null));
@@ -79,11 +80,25 @@ public class DocApiController {
         return ResponseEntity.noContent().build();
     }
 
-    /** 문서 삭제 (소유자만). 접속 중인 사람들은 연결이 끊긴다 */
+    /** 문서를 휴지통으로 (소유자만). 접속 중인 사람들은 연결이 끊긴다. 30일 안에 되살릴 수 있다 */
     @DeleteMapping("/api/docs/" + ROOM)
     public ResponseEntity<Void> delete(@PathVariable String roomId, HttpServletRequest http) {
-        library.delete(roomId, AuthController.currentUserId(http));
+        library.moveToTrash(roomId, AuthController.currentUserId(http));
         relay.closeRoom(roomId);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** 휴지통의 문서 되살리기 (소유자만) */
+    @PostMapping("/api/docs/" + ROOM + "/restore")
+    public ResponseEntity<Void> restore(@PathVariable String roomId, HttpServletRequest http) {
+        library.restore(roomId, AuthController.currentUserId(http));
+        return ResponseEntity.noContent().build();
+    }
+
+    /** 휴지통의 문서를 영구 삭제 (소유자만, 되돌릴 수 없음) */
+    @DeleteMapping("/api/docs/" + ROOM + "/permanent")
+    public ResponseEntity<Void> deleteForever(@PathVariable String roomId, HttpServletRequest http) {
+        library.deleteForever(roomId, AuthController.currentUserId(http));
         return ResponseEntity.noContent().build();
     }
 

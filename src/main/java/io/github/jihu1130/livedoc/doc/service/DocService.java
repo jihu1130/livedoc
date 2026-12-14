@@ -53,7 +53,12 @@ public class DocService {
 
     @Transactional(readOnly = true)
     public boolean exists(String roomId) {
-        return documents.existsById(roomId);
+        return documents.existsByRoomIdAndDeletedAtIsNull(roomId); // 휴지통의 문서는 없는 것으로
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isTrashed(String roomId) {
+        return documents.findById(roomId).map(Document::isTrashed).orElse(false);
     }
 
     /**

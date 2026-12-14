@@ -7,6 +7,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import java.util.Base64;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -147,6 +148,71 @@ class DocAccessApiTest {
         assertEquals(204, owner.delete("/api/docs/" + room).status());
         assertEquals("false", owner.get("/api/docs/" + room + "/exists").field("exists"));
         assertNull(owner.roleIn(room));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    io.github.jihu1130.livedoc.doc.service.DocLibraryService library;
+
+    @Test
+    void 지운_문서는_휴지통에서_되살리거나_영구_삭제한다() {
+        TestBrowser owner = browser();
+        owner.signup();
+        String room = owner.createDoc("DOC");
+        owner.put("/api/docs/" + room + "/title", "{\"title\":\"휴지통 시험\"}");
+        String image = owner.sendBytes("/api/docs/" + room + "/images", "image/png", PNG).field("url");
+        TestBrowser editor = browser(); // 링크로 들어온 편집자 (기본 링크 권한: 편집)
+        editor.signup();
+        assertEquals("EDITOR", editor.roleIn(room));
+
+        // 휴지통으로: 아무도 열 수 없고, 이미지도 안 보이며, 문서함 대신 휴지통에 보인다
+        assertEquals(204, owner.delete("/api/docs/" + room).status());
+        assertNull(editor.roleIn(room));
+        assertEquals("true", owner.get("/api/docs/" + room + "/access").field("trashed"));
+        assertEquals(403, owner.get(image).status());
+        assertFalse(owner.get("/api/me/docs").body().contains(room));
+        assertTrue(owner.get("/api/me/trash").body().contains(room));
+        assertFalse(editor.get("/api/me/trash").body().contains(room)); // 남의 휴지통엔 없음
+        assertEquals(404, owner.delete("/api/docs/" + room).status()); // 이미 휴지통
+        assertEquals(404, owner.put("/api/docs/" + room + "/sharing/link", "{\"linkAccess\":\"NONE\"}").status());
+
+        // 되살리기는 소유자만, 되살리면 예전처럼 열린다
+        assertEquals(403, editor.post("/api/docs/" + room + "/restore", "{}").status());
+        assertEquals(204, owner.post("/api/docs/" + room + "/restore", "{}").status());
+        assertEquals("EDITOR", editor.roleIn(room));
+        assertEquals(200, owner.get(image).status());
+        assertTrue(owner.get("/api/me/docs").body().contains("휴지통 시험"));
+        assertEquals(409, owner.post("/api/docs/" + room + "/restore", "{}").status()); // 휴지통이 아님
+
+        // 영구 삭제는 휴지통에 있을 때만
+        assertEquals(409, owner.delete("/api/docs/" + room + "/permanent").status());
+        owner.delete("/api/docs/" + room);
+        assertEquals(403, editor.delete("/api/docs/" + room + "/permanent").status());
+        assertEquals(204, owner.delete("/api/docs/" + room + "/permanent").status());
+        assertFalse(owner.get("/api/me/trash").body().contains(room));
+        assertEquals(404, owner.post("/api/docs/" + room + "/restore", "{}").status());
+        assertEquals("false", owner.get("/api/docs/" + room + "/access").field("trashed"));
+    }
+
+    @Test
+    void 휴지통_기간이_지난_문서는_영구_삭제된다() {
+        TestBrowser owner = browser();
+        owner.signup();
+        String old = owner.createDoc("DRAW");
+        String fresh = owner.createDoc("DRAW");
+        String kept = owner.createDoc("DRAW"); // 휴지통이 아닌 문서
+        owner.delete("/api/docs/" + old);
+        owner.delete("/api/docs/" + fresh);
+
+        // 30일 기준이면 방금 지운 문서는 남는다
+        library.purgeExpired(java.time.Duration.ofDays(30));
+        assertTrue(owner.get("/api/me/trash").body().contains(old));
+
+        // 기간을 0으로 하면 휴지통의 문서만 영구 삭제
+        library.purgeExpired(java.time.Duration.ZERO);
+        String trash = owner.get("/api/me/trash").body();
+        assertFalse(trash.contains(old) || trash.contains(fresh), trash);
+        assertEquals(404, owner.post("/api/docs/" + old + "/restore", "{}").status());
+        assertEquals("OWNER", owner.roleIn(kept));
     }
 
     @Test

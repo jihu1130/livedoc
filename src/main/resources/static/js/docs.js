@@ -1,4 +1,4 @@
-// 내 문서함: 내가 만든 문서 / 공유받은 문서 목록, 검색·정렬, 링크 복사, 삭제
+// 내 문서함: 내가 만든 문서 / 공유받은 문서 / 휴지통 목록, 검색·정렬, 링크 복사, 휴지통으로 보내기·되살리기·영구 삭제
 import { docUrl, createDoc, DOC_TYPES } from './room.js';
 import { getMe, renderAuthBox, loginUrl } from './auth.js';
 
@@ -45,6 +45,47 @@ const when = (iso) => {
 const ICONS = {
   link: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>',
   trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
+  restore: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5"/></svg>',
+};
+
+const iconBtn = (icon, label, className = 'icon-btn') => {
+  const b = el('button', className);
+  b.innerHTML = ICONS[icon];
+  b.type = 'button';
+  b.title = label;
+  b.setAttribute('aria-label', label);
+  return b;
+};
+
+/** 영구 삭제까지 남은 날 */
+const daysLeft = (iso) => Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000));
+
+/** 휴지통의 한 줄: 열 수 없고, 되살리기·영구 삭제만 */
+const trashRow = (item) => {
+  const kind = DOC_TYPES[item.type] ? item.type : 'DOC';
+  const li = el('li', 'library-item trashed');
+  const box = el('div', 'library-link');
+  const icon = el('span', `type-icon ${kind.toLowerCase()}`, DOC_TYPES[kind].icon);
+  icon.title = DOC_TYPES[kind].label;
+  const text = el('span', 'library-text');
+  const title = el('span', 'library-title', item.title || DOC_TYPES[kind].untitled);
+  if (!item.title) title.classList.add('untitled');
+  const meta = el('span', 'library-meta');
+  const left = daysLeft(item.purgeAt);
+  meta.append(el('span', '', `삭제 ${when(item.deletedAt)}`),
+    el('span', 'purge-left', left > 0 ? `${left}일 뒤 영구 삭제` : '곧 영구 삭제'));
+  meta.lastChild.title = new Date(item.purgeAt).toLocaleString('ko-KR');
+  text.append(title, meta);
+  box.append(icon, text);
+
+  const actions = el('div', 'library-actions');
+  const restore = iconBtn('restore', '되살리기');
+  restore.addEventListener('click', () => restoreDoc(item, li));
+  const del = iconBtn('trash', '영구 삭제', 'icon-btn danger');
+  del.addEventListener('click', () => deleteForever(item, li));
+  actions.append(restore, del);
+  li.append(box, actions);
+  return li;
 };
 
 const el = (tag, className, text) => {
@@ -89,11 +130,7 @@ const row = (item) => {
   });
   actions.append(copy);
   if (item.role === 'OWNER') {
-    const del = el('button', 'icon-btn danger');
-    del.innerHTML = ICONS.trash;
-    del.type = 'button';
-    del.title = '삭제';
-    del.setAttribute('aria-label', '삭제');
+    const del = iconBtn('trash', '휴지통으로', 'icon-btn danger');
     del.addEventListener('click', () => remove(item, li));
     actions.append(del);
   }
@@ -103,6 +140,7 @@ const row = (item) => {
 
 const emptyText = () => {
   if (state.q) return `"${state.q}" 제목의 문서가 없습니다.`;
+  if (state.filter === 'trash') return '휴지통이 비어 있습니다. 삭제한 문서는 30일 동안 여기에 있다가 영구 삭제됩니다.';
   return state.filter === 'owned'
     ? '아직 만든 문서가 없습니다. 위의 버튼으로 새 문서를 만들어 보세요.'
     : '공유받은 문서가 없습니다. 다른 사람이 공유 설정에서 내 아이디를 등록하면 여기에 보입니다.';
@@ -110,10 +148,13 @@ const emptyText = () => {
 
 const load = async () => {
   const seq = ++loadSeq;
-  const params = new URLSearchParams({ filter: state.filter, q: state.q, sort: state.sort, page: state.page, size: PAGE_SIZE });
+  const trash = state.filter === 'trash';
+  const params = new URLSearchParams({ q: state.q, page: state.page, size: PAGE_SIZE });
+  if (!trash) { params.set('filter', state.filter); params.set('sort', state.sort); }
+  sortSel.hidden = trash; // 휴지통은 지운 순서(새것부터)로만
   prevBtn.disabled = nextBtn.disabled = true;
   try {
-    const res = await fetch(`/api/me/docs?${params}`);
+    const res = await fetch(trash ? `/api/me/trash?${params}` : `/api/me/docs?${params}`);
     if (res.status === 401) return location.replace(loginUrl());
     if (!res.ok) throw new Error();
     const data = await res.json();
@@ -122,7 +163,7 @@ const load = async () => {
       state.page = data.totalPages - 1;
       return load();
     }
-    list.replaceChildren(...data.items.map(row));
+    list.replaceChildren(...data.items.map(trash ? trashRow : row));
     empty.hidden = data.items.length > 0;
     empty.textContent = emptyText();
     pager.hidden = data.totalPages <= 1;
@@ -137,24 +178,65 @@ const load = async () => {
   }
 };
 
-const askDelete = (title) => new Promise((resolve) => {
+const CONFIRM = {
+  trash: {
+    heading: '문서를 휴지통으로 보낼까요?',
+    body: '문서가 휴지통으로 옮겨지고 아무도 열 수 없게 됩니다. 30일 안에는 휴지통에서 되살릴 수 있습니다.',
+    hint: '지금 이 문서를 보고 있는 사람의 화면도 닫힙니다.',
+    ok: '휴지통으로',
+  },
+  forever: {
+    heading: '영구 삭제할까요?',
+    body: '문서와 그 안의 내용·이미지·버전 기록·공유 설정이 모두 지워집니다. 되돌릴 수 없습니다.',
+    hint: '',
+    ok: '영구 삭제',
+  },
+};
+const ask = (kind, title) => new Promise((resolve) => {
+  const c = CONFIRM[kind];
+  document.getElementById('confirm-heading').textContent = c.heading;
   document.getElementById('confirm-title').textContent = `"${title}"`;
+  document.getElementById('confirm-body').textContent = c.body;
+  const hint = document.getElementById('confirm-hint');
+  hint.textContent = c.hint;
+  hint.hidden = !c.hint;
+  document.getElementById('confirm-ok').textContent = c.ok;
   confirmDialog.returnValue = '';
   confirmDialog.addEventListener('close', () => resolve(confirmDialog.returnValue === 'ok'), { once: true });
   confirmDialog.showModal();
 });
 
+const nameOf = (item) => item.title || DOC_TYPES[item.type]?.untitled || '제목 없는 문서';
+
+/** 요청을 보내고 실패하면 서버가 알려준 이유를 띄운다. 성공하면 true */
+const send = async (url, method, fallback) => {
+  const res = await fetch(url, { method });
+  if (res.ok) return true;
+  const body = await res.json().catch(() => ({}));
+  toast(body.error || fallback);
+  return false;
+};
+
 const remove = async (item, li) => {
-  const name = item.title || DOC_TYPES[item.type]?.untitled || '제목 없는 문서';
-  if (!(await askDelete(name))) return;
-  const res = await fetch(`/api/docs/${item.roomId}`, { method: 'DELETE' });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    toast(body.error || '삭제하지 못했습니다.');
-    return;
-  }
+  if (!(await ask('trash', nameOf(item)))) return;
+  if (!(await send(`/api/docs/${item.roomId}`, 'DELETE', '휴지통으로 보내지 못했습니다.'))) return;
   li.remove();
-  toast('문서를 삭제했습니다.');
+  toast('휴지통으로 옮겼습니다. 30일 안에 되살릴 수 있습니다.');
+  load();
+};
+
+const restoreDoc = async (item, li) => {
+  if (!(await send(`/api/docs/${item.roomId}/restore`, 'POST', '되살리지 못했습니다.'))) return;
+  li.remove();
+  toast(`"${nameOf(item)}" 문서를 되살렸습니다.`);
+  load();
+};
+
+const deleteForever = async (item, li) => {
+  if (!(await ask('forever', nameOf(item)))) return;
+  if (!(await send(`/api/docs/${item.roomId}/permanent`, 'DELETE', '삭제하지 못했습니다.'))) return;
+  li.remove();
+  toast('영구 삭제했습니다.');
   load();
 };
 

@@ -750,6 +750,12 @@ body.doc-body.read-only .ql-container.ql-snow { border-radius: 2px; }
 .role-chip.viewer { background: #fef3c7; color: #92400e; }
 .library-actions { display: flex; gap: 2px; padding-right: 8px; opacity: .55; transition: opacity .12s; }
 .library-item:hover .library-actions, .library-actions:focus-within { opacity: 1; }
+/* 휴지통: 열 수 없으니 흐리게, 버튼은 늘 보이게 */
+.library-item.trashed .library-link { cursor: default; }
+.library-item.trashed .type-icon { opacity: .45; }
+.library-item.trashed .library-title { color: var(--muted); }
+.library-item.trashed .library-actions { opacity: 1; }
+.library-meta .purge-left { color: var(--err); }
 .library-actions .icon-btn { font-size: 15px; }
 .icon-btn.danger:hover { background: #fee2e2; color: var(--err); }
 .library-empty { margin: 0; padding: 40px 16px; text-align: center; color: var(--muted); font-size: 14px; }

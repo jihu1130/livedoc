@@ -37,6 +37,6 @@ public class RecentDocService {
 
     @Transactional(readOnly = true)
     public Page<RecentDoc> list(Long userId, int page, int size) {
-        return repository.findByUserIdOrderByVisitedAtDesc(userId, PageRequest.of(page, size));
+        return repository.findVisible(userId, PageRequest.of(page, size));
     }
 }
