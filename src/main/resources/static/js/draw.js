@@ -26,8 +26,13 @@ import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
 import { setupVersions, replaceText, replaceMap, replaceArray } from './common/versions.js';
 import { setupDrawGuide } from './draw/guide.js';
 import { copyImageToDoc } from './common/image-copy.js';
+import * as K from './draw/shapes.js';
+import { svgEl, round, simplify, strokePad, ATTACHABLE, BOXY } from './draw/shapes.js';
+import { BASE_LAYER, layerIdsOf, layerInfoOf, layerOfShape, sortByLayer, idsInOrder } from './draw/layer-model.js';
+import { buildSvgOf, shapeList, inlineImages, svgText } from './draw/export.js';
+import { setupLayersPanel } from './draw/layers-panel.js';
+import { setupImageInsert } from './draw/images.js';
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
 const LOCAL = 'local-edit'; // 내 편집 transaction 표시 (실행 취소 대상)
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 8;
@@ -48,41 +53,12 @@ const undoManager = new Y.UndoManager([shapes, order, layers, layerOrder], { tra
 const newId = () => `${doc.clientID.toString(36)}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 const edit = (fn) => doc.transact(fn, LOCAL);
 
-// ---------- 레이어 (어느 문서에나 쓰도록 Yjs 타입을 받는다: 지금 문서·버전 미리보기) ----------
-const BASE_LAYER = 'base';
-/** 레이어 id 목록 (아래 → 위). 순서 목록에 없는 레이어는 위에 붙인다. 하나도 없으면 기본 레이어 하나 */
-const layerIdsOf = (lmap, larr) => {
-  const seen = new Set();
-  const ids = [];
-  for (const id of larr.toArray()) if (lmap.has(id) && !seen.has(id)) { seen.add(id); ids.push(id); }
-  for (const id of lmap.keys()) if (!seen.has(id)) ids.push(id);
-  return ids.length ? ids : [BASE_LAYER];
-};
-const layerInfoOf = (lmap, id) => lmap.get(id) ?? { name: '레이어 1' };
-/** 도형이 속한 레이어. layer가 없으면(레이어 이전 그림) 기본 레이어, 그것도 지워졌으면 맨 아래 */
-const layerOfShape = (s, lids) => {
-  if (s?.layer && lids.includes(s.layer)) return s.layer;
-  return lids.includes(BASE_LAYER) ? BASE_LAYER : lids[0];
-};
-/** 도형 id를 레이어 순서로 (같은 레이어 안에서는 원래 순서 유지) */
-const sortByLayer = (ids, get, lids) => {
-  const rank = new Map(lids.map((l, i) => [l, i]));
-  const r = (id) => rank.get(layerOfShape(get(id), lids));
-  return ids.map((id, i) => [id, i]).sort((a, b) => r(a[0]) - r(b[0]) || a[1] - b[1]).map(([id]) => id);
-};
-/** ymap·yarr 순서대로 도형 id (순서 목록에 없는 도형도 뒤에 붙인다: 동시에 편집한 경우 대비) */
-const idsInOrder = (ymap, yarr) => {
-  const seen = new Set();
-  const ids = [];
-  for (const id of yarr.toArray()) if (ymap.has(id) && !seen.has(id)) { seen.add(id); ids.push(id); }
-  for (const id of ymap.keys()) if (!seen.has(id)) ids.push(id);
-  return ids;
-};
-
 const layerIds = () => layerIdsOf(layers, layerOrder);
 const layerInfo = (id) => layerInfoOf(layers, id);
 const layerOf = (s) => layerOfShape(s, layerIds());
 let activeLayer = BASE_LAYER; // 새로 그리는 도형이 들어갈 레이어 (내 화면에서만)
+let layerPanel = null; // 레이어 창 (draw/layers-panel.js, 아래에서 만든다)
+const renderLayerPanel = () => layerPanel?.render();
 /** 지금 그릴 순서대로 도형 id (숨긴 레이어 포함) */
 const orderedIds = () => sortByLayer(idsInOrder(shapes, order), (id) => shapes.get(id), layerIds());
 const isHiddenShape = (id) => !!layerInfo(layerOf(shapes.get(id))).hidden;
@@ -124,216 +100,14 @@ const deleteShapes = (ids) => {
   });
 };
 
-// ---------- 도형 → SVG ----------
-const svgEl = (tag, attrs = {}) => {
-  const el = document.createElementNS(SVG_NS, tag);
-  for (const [k, v] of Object.entries(attrs)) if (v !== undefined && v !== null) el.setAttribute(k, v);
-  return el;
-};
-
-const pathOf = (points) => {
-  if (!points?.length) return '';
-  if (points.length === 1) {
-    const [x, y] = points[0];
-    return `M${x} ${y}l0.01 0`; // 점 하나도 보이도록
-  }
-  // 점 사이를 부드럽게 (중점을 잇는 2차 곡선)
-  let d = `M${points[0][0]} ${points[0][1]}`;
-  for (let i = 1; i < points.length - 1; i++) {
-    const [x, y] = points[i];
-    const [nx, ny] = points[i + 1];
-    d += `Q${x} ${y} ${(x + nx) / 2} ${(y + ny) / 2}`;
-  }
-  const last = points[points.length - 1];
-  return `${d}L${last[0]} ${last[1]}`;
-};
-
-// ---------- 필압 ----------
-// 점에 세기(세 번째 값)가 있는 펜 선은 굵기가 바뀌므로 하나의 path로 그릴 수 없다.
-// pathOf와 같은 곡선을 점 하나당 한 조각으로 나눠 조각마다 굵기를 준다 (둥근 끝이 이음매를 가림).
-const hasPressure = (s) => s.type === 'pen' && s.points?.[0]?.length > 2;
-/** 세기 0~1 → 선 굵기 배수 (0.5가 원래 굵기) */
-const pressureScale = (p) => 0.3 + 1.4 * p;
-const MAX_PRESSURE_SCALE = pressureScale(1);
-/** 경계 상자에 더할 선 굵기의 절반 (필압 선은 가장 굵을 때 기준) */
-const strokePad = (s) => ((s?.width || 0) / 2) * (s && hasPressure(s) ? MAX_PRESSURE_SCALE : 1);
-const pressurePen = (s, common) => {
-  const g = svgEl('g', { fill: 'none' });
-  const pts = s.points;
-  const width = (i) => round(Math.max(0.3, s.width * pressureScale(pts[i][2] ?? 0.5)));
-  const add = (d, i) => g.append(svgEl('path', { ...common, d, 'stroke-width': width(i) }));
-  if (pts.length < 3) {
-    add(pathOf(pts), pts.length - 1);
-    return g;
-  }
-  const mid = (i) => [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2];
-  add(`M${pts[0][0]} ${pts[0][1]}L${mid(0).join(' ')}`, 0);
-  for (let i = 1; i < pts.length - 1; i++) {
-    add(`M${mid(i - 1).join(' ')}Q${pts[i][0]} ${pts[i][1]} ${mid(i).join(' ')}`, i);
-  }
-  const n = pts.length - 1;
-  add(`M${mid(n - 1).join(' ')}L${pts[n][0]} ${pts[n][1]}`, n);
-  return g;
-};
-
-const TEXT_FONT ='"Noto Sans KR", "Malgun Gothic", sans-serif';
-
-// ---------- 화살표·연결선 ----------
-// { type: 'arrow', points: [[x1, y1], [x2, y2]], from, to, head, stroke, width }
-// from·to: 붙은 도형 id (없으면 points의 그 끝 좌표를 그대로 씀). 붙은 끝은 그릴 때마다 도형 테두리로 계산하므로
-// 도형을 옮기면 따라온다. head: 'end'(기본) | 'both' | 'none'(연결선)
-const ATTACHABLE = new Set(['rect', 'ellipse', 'text', 'pen', 'line', 'image']);
-const BOXY = new Set(['rect', 'ellipse', 'image']); // x, y, w, h로 그리는 도형
-
-/** 도형의 경계 상자 { x, y, w, h } (그림 좌표). 글상자는 그려진 크기, 없으면 글자 수로 어림 */
-const boundsOf = (s, id) => {
-  if (BOXY.has(s.type)) return { x: s.x, y: s.y, w: s.w, h: s.h };
-  if (s.type === 'text') {
-    const el = id && nodes.get(id)?.g.firstChild;
-    if (el?.isConnected) {
-      const b = el.getBBox();
-      if (b.width || b.height) return { x: b.x, y: b.y, w: b.width, h: b.height };
-    }
-    const lines = String(s.text ?? '').split('\n');
-    const size = s.size || 20;
-    return { x: s.x, y: s.y, w: Math.max(...lines.map((l) => l.length)) * size * 0.9, h: lines.length * size * 1.3 };
-  }
-  if (s.points?.length) {
-    const xs = s.points.map((p) => p[0]);
-    const ys = s.points.map((p) => p[1]);
-    const x = Math.min(...xs);
-    const y = Math.min(...ys);
-    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
-  }
-  return null;
-};
-
-/** 도형 가운데에서 toward 쪽으로 나간 직선이 도형 테두리와 만나는 점 (gap만큼 바깥) */
-const edgePoint = (s, id, toward, gap) => {
-  const b = boundsOf(s, id);
-  if (!b) return null;
-  const cx = b.x + b.w / 2;
-  const cy = b.y + b.h / 2;
-  const dx = toward[0] - cx;
-  const dy = toward[1] - cy;
-  const len = Math.hypot(dx, dy);
-  if (len < 1e-6) return [cx, cy];
-  const hw = b.w / 2 + (s.width || 0) / 2;
-  const hh = b.h / 2 + (s.width || 0) / 2;
-  let t; // 가운데 → 테두리까지 (dx, dy) 배수
-  if (s.type === 'ellipse') t = 1 / Math.sqrt((dx / Math.max(hw, 1e-6)) ** 2 + (dy / Math.max(hh, 1e-6)) ** 2);
-  else t = Math.min(Math.abs(dx) > 1e-6 ? hw / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-6 ? hh / Math.abs(dy) : Infinity);
-  t = Math.min(t, 1); // 상대 끝이 도형 안이면 그 점까지
-  return [cx + dx * t + (dx / len) * gap, cy + dy * t + (dy / len) * gap];
-};
-const centerOf = (s, id) => {
-  const b = boundsOf(s, id);
-  return b ? [b.x + b.w / 2, b.y + b.h / 2] : null;
-};
-
-/** 화살표의 실제 양 끝 (붙은 도형이 있으면 테두리 위). lookup(id): 도형 찾기 */
-const arrowEnds = (s, lookup) => {
-  let [a, b] = s.points;
-  const from = s.from && s.from !== s.to ? lookup(s.from) : null;
-  const to = s.to && s.from !== s.to ? lookup(s.to) : null;
-  const gap = 3 + (s.width || 2) / 2;
-  const fromC = from && centerOf(from, s.from);
-  const toC = to && centerOf(to, s.to);
-  // 붙은 끝은 상대 끝(붙었으면 그 도형 가운데) 쪽 테두리로
-  if (from) a = edgePoint(from, s.from, toC ?? b, gap) ?? a;
-  if (to) b = edgePoint(to, s.to, fromC ?? a, gap) ?? b;
-  return [a, b];
-};
-
-/** 화살촉 (선 끝 b에서 a 반대쪽을 향하는 삼각형) */
-const headPath = (a, b, width) => {
-  const size = Math.max(9, width * 3.2);
-  const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-  const spread = Math.PI / 7;
-  const p1 = [b[0] - size * Math.cos(ang - spread), b[1] - size * Math.sin(ang - spread)];
-  const p2 = [b[0] - size * Math.cos(ang + spread), b[1] - size * Math.sin(ang + spread)];
-  return `M${b[0]} ${b[1]}L${p1[0]} ${p1[1]}L${p2[0]} ${p2[1]}Z`;
-};
-
-/** 화살표 선: 화살촉 안쪽까지만 그어 끝이 뭉툭하게 튀어나오지 않게 */
-const arrowLine = (a, b, s) => {
-  const size = Math.max(9, (s.width || 2) * 3.2) * 0.8;
-  const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-  const ux = (b[0] - a[0]) / len;
-  const uy = (b[1] - a[1]) / len;
-  const head = s.head ?? 'end';
-  const cut = Math.min(size, len / 2);
-  const start = head === 'both' ? [a[0] + ux * cut, a[1] + uy * cut] : a;
-  const end = head === 'none' ? b : [b[0] - ux * cut, b[1] - uy * cut];
-  return `M${start[0]} ${start[1]}L${end[0]} ${end[1]}`;
-};
-
+// ---------- 도형 → SVG (draw/shapes.js) ----------
+// 글상자 크기는 화면에 그려진 요소로 재므로, 지금 화면의 요소를 찾는 elOf를 넘긴다
+const elOf = (id) => (id ? nodes.get(id)?.g.firstChild : null);
 const shapeLookup = (id) => shapes.get(id);
-
-/** 도형의 보이는 SVG 요소. lookup: 화살표가 붙은 도형을 찾는 함수 (내보내기·미리보기는 그 문서의 것) */
-const drawShape = (s, lookup = shapeLookup) => {
-  const common = { stroke: s.stroke, 'stroke-width': s.width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
-  switch (s.type) {
-    case 'arrow': {
-      const [a, b] = arrowEnds(s, lookup);
-      const g = svgEl('g');
-      g.append(svgEl('path', { ...common, d: arrowLine(a, b, s), fill: 'none' }));
-      const head = s.head ?? 'end';
-      if (head !== 'none') g.append(svgEl('path', { d: headPath(a, b, s.width), fill: s.stroke, stroke: s.stroke, 'stroke-width': 1, 'stroke-linejoin': 'round' }));
-      if (head === 'both') g.append(svgEl('path', { d: headPath(b, a, s.width), fill: s.stroke, stroke: s.stroke, 'stroke-width': 1, 'stroke-linejoin': 'round' }));
-      return g;
-    }
-    case 'pen':
-      if (hasPressure(s)) return pressurePen(s, common);
-      return svgEl('path', { ...common, d: pathOf(s.points), fill: 'none' });
-    case 'line':
-      return svgEl('path', { ...common, d: pathOf(s.points), fill: 'none' });
-    case 'rect':
-      return svgEl('rect', { ...common, x: s.x, y: s.y, width: s.w, height: s.h, rx: 2, fill: s.fill || 'none' });
-    case 'ellipse':
-      return svgEl('ellipse', { ...common, cx: s.x + s.w / 2, cy: s.y + s.h / 2, rx: s.w / 2, ry: s.h / 2, fill: s.fill || 'none' });
-    case 'image':
-      return svgEl('image', { href: s.src, x: s.x, y: s.y, width: s.w, height: s.h, preserveAspectRatio: 'none' });
-    case 'text': {
-      const size = s.size || 20;
-      const t = svgEl('text', { x: s.x, y: s.y, fill: s.stroke, 'font-size': size, 'font-family': TEXT_FONT, 'dominant-baseline': 'hanging' });
-      String(s.text ?? '').split('\n').forEach((line, i) => {
-        const span = svgEl('tspan', { x: s.x, y: s.y + i * size * 1.3 });
-        span.textContent = line || ' ';
-        t.append(span);
-      });
-      return t;
-    }
-    default:
-      return svgEl('g');
-  }
-}
-
-/** 도형 하나의 그룹: 보이는 요소 + (선이 가늘어도 잘 잡히도록) 넓은 투명 영역 */
-const buildShapeNode = (id, s, lookup = shapeLookup) => {
-  const g = svgEl('g', { 'data-id': id });
-  const visible = drawShape(s, lookup);
-  g.append(visible);
-  if (s.type === 'arrow') {
-    const [a, b] = arrowEnds(s, lookup);
-    g.append(svgEl('path', {
-      d: `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`, stroke: 'transparent', fill: 'none', 'stroke-width': Math.max((s.width || 1) + 8, 12),
-    }));
-  } else if (hasPressure(s)) {
-    // 조각마다 굵기가 달라 복제 대신 곡선 하나로 넓게 잡는다
-    g.append(svgEl('path', {
-      d: pathOf(s.points), stroke: 'transparent', fill: 'none', 'stroke-linecap': 'round',
-      'stroke-width': Math.max(s.width * MAX_PRESSURE_SCALE + 8, 12),
-    }));
-  } else if (s.type !== 'text' && s.type !== 'image') {
-    const hit = visible.cloneNode(true);
-    hit.setAttribute('stroke', 'transparent');
-    hit.setAttribute('stroke-width', Math.max((s.width || 1) + 8, 12));
-    if (s.fill) hit.setAttribute('fill', 'transparent');
-    g.append(hit);
-  }
-  return g;
-};
+const boundsOf = (s, id) => K.boundsOf(s, elOf(id));
+const arrowEnds = (s, lookup) => K.arrowEnds(s, lookup, elOf);
+const drawShape = (s, lookup = shapeLookup) => K.drawShape(s, lookup, elOf);
+const buildShapeNode = (id, s, lookup = shapeLookup) => K.buildShapeNode(id, s, lookup, elOf);
 
 // ---------- 화면 ----------
 const wrap = document.getElementById('draw-wrap');
@@ -682,33 +456,6 @@ const renderRemoteDrafts = () => {
 };
 awareness.on('change', renderRemoteDrafts);
 
-/** 펜 선의 점 줄이기 (Ramer–Douglas–Peucker) */
-const simplify = (pts, tol) => {
-  if (pts.length < 3) return pts;
-  const keep = new Uint8Array(pts.length);
-  keep[0] = keep[pts.length - 1] = 1;
-  const stack = [[0, pts.length - 1]];
-  while (stack.length) {
-    const [a, b] = stack.pop();
-    const [ax, ay] = pts[a];
-    const [bx, by] = pts[b];
-    const dx = bx - ax;
-    const dy = by - ay;
-    const len = Math.hypot(dx, dy) || 1;
-    let max = 0;
-    let idx = -1;
-    for (let i = a + 1; i < b; i++) {
-      const d = Math.abs(dy * pts[i][0] - dx * pts[i][1] + bx * ay - by * ax) / len;
-      if (d > max) { max = d; idx = i; }
-    }
-    if (max > tol && idx > 0) {
-      keep[idx] = 1;
-      stack.push([a, idx], [idx, b]);
-    }
-  }
-  return pts.filter((_, i) => keep[i]);
-};
-const round = (n) => Math.round(n * 10) / 10;
 /** 끄는 동안 사이사이 이벤트까지 (지원하지 않거나 비어 있으면 그 이벤트 하나) */
 const coalesced = (e) => { const list = e.getCoalescedEvents?.(); return list?.length ? list : [e]; };
 /** 펜 점 하나. pressure면 세기(0~1, 소수 둘째 자리)를 세 번째 값으로 */
@@ -1242,247 +989,21 @@ document.addEventListener('paste', (e) => {
   });
 });
 
-// ---------- 레이어 창 ----------
-// 숨기기·잠그기·이름·순서는 문서에 저장되어 모두에게 같게 보인다. "지금 레이어"만 창마다 다르다.
-/** 지금 레이어에 그릴 수 있는지 (숨기거나 잠갔으면 알려 주고 false) */
-function activeLayerUsable() {
-  const info = layerInfo(activeLayer);
-  if (info.hidden || info.locked) {
-    toast(`'${info.name}' 레이어가 ${info.hidden ? '숨겨져' : '잠겨'} 있어 그릴 수 없습니다.`);
-    return false;
-  }
-  return true;
-}
-/** 레이어를 처음 고칠 때 기본 레이어를 문서에 실제로 만든다 (edit 안에서 부른다) */
-const ensureLayers = () => {
-  if (layers.size) return;
-  layers.set(BASE_LAYER, { name: '레이어 1' });
-  layerOrder.push([BASE_LAYER]);
-};
-const setLayerOrder = (ids) => {
-  layerOrder.delete(0, layerOrder.length);
-  layerOrder.insert(0, ids);
-};
-const patchLayer = (id, patch) => edit(() => {
-  ensureLayers();
-  layers.set(id, { ...layerInfo(id), ...patch });
+// ---------- 레이어 창 (draw/layers-panel.js) ----------
+layerPanel = setupLayersPanel({
+  layers, layerOrder, shapes, edit, newId, toast, deleteShapes, selected,
+  layerIds, layerInfo, layerOf, orderedIds,
+  canEdit: () => role.canEdit(),
+  getActive: () => activeLayer,
+  setActive: (id) => { activeLayer = id; },
 });
-const addLayer = () => {
-  const ids = layerIds();
-  const used = new Set(ids.map((id) => layerInfo(id).name));
-  let n = ids.length + 1;
-  while (used.has(`레이어 ${n}`)) n++;
-  const id = newId();
-  edit(() => {
-    ensureLayers();
-    layers.set(id, { name: `레이어 ${n}` });
-    // 지금 레이어 바로 위에
-    const cur = layerIds().filter((l) => l !== id);
-    cur.splice(cur.indexOf(activeLayer) + 1, 0, id);
-    setLayerOrder(cur);
-  });
-  activeLayer = id;
-  renderLayerPanel();
-};
-const deleteLayer = (id) => {
-  const ids = layerIds();
-  if (ids.length <= 1) { toast('마지막 레이어는 지울 수 없습니다.'); return; }
-  const inside = orderedIds().filter((sid) => layerOf(shapes.get(sid)) === id);
-  const { name } = layerInfo(id);
-  if (inside.length && !confirm(`'${name}' 레이어와 그 안의 도형 ${inside.length}개를 지울까요?`)) return;
-  edit(() => {
-    ensureLayers();
-    deleteShapes(inside);
-    layers.delete(id);
-    setLayerOrder(ids.filter((l) => l !== id));
-  });
-  if (activeLayer === id) {
-    // 지운 레이어 바로 아래 레이어로 (맨 아래였으면 새 맨 아래)
-    const rest = ids.filter((l) => l !== id);
-    activeLayer = rest[Math.max(0, ids.indexOf(id) - 1)];
-  }
-  renderLayerPanel();
-};
-/** 레이어를 한 칸 위(+1)·아래(-1)로 */
-const moveLayer = (id, dir) => {
-  const ids = layerIds();
-  const i = ids.indexOf(id);
-  const j = i + dir;
-  if (i < 0 || j < 0 || j >= ids.length) return;
-  [ids[i], ids[j]] = [ids[j], ids[i]];
-  edit(() => { ensureLayers(); setLayerOrder(ids); });
-};
-/** 고른 도형을 레이어로 옮긴다 */
-const moveSelectionTo = (id) => {
-  if (!selected.size) { toast('옮길 도형을 먼저 고르세요.'); return; }
-  edit(() => {
-    ensureLayers();
-    for (const sid of selected) {
-      const s = shapes.get(sid);
-      if (s) shapes.set(sid, { ...s, layer: id });
-    }
-  });
-  activeLayer = id;
-  renderLayerPanel();
-};
+const activeLayerUsable = () => layerPanel.activeLayerUsable();
 
-const ICON_EYE = '<svg viewBox="0 0 16 16"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>';
-const ICON_EYE_OFF = '<svg viewBox="0 0 16 16"><path d="M2 2l12 12M6.4 3.8A6.6 6.6 0 0 1 8 3.5c4.1 0 6.5 4.5 6.5 4.5a11 11 0 0 1-1.9 2.4M4.2 5.1A11 11 0 0 0 1.5 8S3.9 12.5 8 12.5a6.4 6.4 0 0 0 3-.8"/></svg>';
-const ICON_LOCK = '<svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>';
-const ICON_UNLOCK = '<svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1"/><path d="M5.5 7V5a2.5 2.5 0 0 1 4.9-.7"/></svg>';
-
-let renamingLayer = null; // 이름을 고치는 중인 레이어 id
-function renderLayerPanel() {
-  const list = document.getElementById('layer-list');
-  if (!list) return;
-  const ids = layerIds();
-  if (!ids.includes(activeLayer)) activeLayer = ids[ids.length - 1];
-  const canEdit = role.canEdit();
-  const counts = new Map(ids.map((id) => [id, 0]));
-  for (const s of shapes.values()) { const l = layerOf(s); counts.set(l, counts.get(l) + 1); }
-  const rows = [...ids].reverse().map((id) => {
-    const info = layerInfo(id);
-    const li = document.createElement('li');
-    li.dataset.layer = id;
-    li.className = [id === activeLayer && 'on', info.hidden && 'hidden-layer'].filter(Boolean).join(' ');
-    li.innerHTML = `
-      <button type="button" class="layer-eye" data-act="hide" title="${info.hidden ? '보이기' : '숨기기'}" aria-pressed="${!!info.hidden}">${info.hidden ? ICON_EYE_OFF : ICON_EYE}</button>
-      <button type="button" class="layer-lock" data-act="lock" title="${info.locked ? '잠금 풀기' : '잠그기'}" aria-pressed="${!!info.locked}">${info.locked ? ICON_LOCK : ICON_UNLOCK}</button>
-      <span class="layer-name"></span><small class="layer-count"></small>`;
-    li.querySelector('.layer-count').textContent = counts.get(id);
-    const name = li.querySelector('.layer-name');
-    if (renamingLayer === id && canEdit) {
-      const input = Object.assign(document.createElement('input'), { value: info.name, maxLength: 40, className: 'layer-rename' });
-      name.replaceWith(input);
-      setTimeout(() => { input.focus(); input.select(); }, 0);
-    } else {
-      name.textContent = info.name;
-      name.title = canEdit ? '두 번 눌러 이름 바꾸기' : '';
-    }
-    for (const b of li.querySelectorAll('[data-act]')) b.disabled = !canEdit;
-    return li;
-  });
-  list.replaceChildren(...rows);
-  const i = ids.indexOf(activeLayer);
-  document.getElementById('layer-up').disabled = !canEdit || i === ids.length - 1;
-  document.getElementById('layer-down').disabled = !canEdit || i === 0;
-  document.getElementById('layer-delete').disabled = !canEdit || ids.length <= 1;
-  document.getElementById('layer-move-sel').disabled = !canEdit || !selected.size;
-  document.getElementById('layer-add').disabled = !canEdit;
-}
-{
-  const panel = document.getElementById('draw-layers');
-  const list = document.getElementById('layer-list');
-  const toggle = document.getElementById('layers-toggle');
-  toggle.addEventListener('click', () => {
-    panel.hidden = !panel.hidden;
-    toggle.classList.toggle('on', !panel.hidden);
-    renderLayerPanel();
-  });
-  const finishRename = (input, save) => {
-    const id = renamingLayer;
-    renamingLayer = null;
-    const name = input.value.trim();
-    if (save && name && name !== layerInfo(id).name) patchLayer(id, { name });
-    renderLayerPanel();
-  };
-  list.addEventListener('click', (e) => {
-    const li = e.target.closest('li[data-layer]');
-    if (!li || e.target.closest('.layer-rename')) return;
-    const id = li.dataset.layer;
-    const act = e.target.closest('[data-act]')?.dataset.act;
-    if (act === 'hide') patchLayer(id, { hidden: !layerInfo(id).hidden });
-    else if (act === 'lock') patchLayer(id, { locked: !layerInfo(id).locked });
-    activeLayer = id;
-    renderLayerPanel();
-  });
-  list.addEventListener('dblclick', (e) => {
-    const li = e.target.closest('li[data-layer]');
-    if (!li || e.target.closest('[data-act]') || !role.canEdit()) return;
-    renamingLayer = li.dataset.layer;
-    renderLayerPanel();
-  });
-  list.addEventListener('keydown', (e) => {
-    if (!e.target.classList.contains('layer-rename')) return;
-    e.stopPropagation();
-    if (e.key === 'Enter' && !e.isComposing) finishRename(e.target, true);
-    if (e.key === 'Escape') finishRename(e.target, false);
-  });
-  list.addEventListener('focusout', (e) => {
-    if (e.target.classList.contains('layer-rename') && renamingLayer) finishRename(e.target, true);
-  });
-  document.getElementById('layer-add').addEventListener('click', () => { if (role.canEdit()) addLayer(); });
-  document.getElementById('layer-delete').addEventListener('click', () => { if (role.canEdit()) deleteLayer(activeLayer); });
-  document.getElementById('layer-up').addEventListener('click', () => { if (role.canEdit()) moveLayer(activeLayer, 1); });
-  document.getElementById('layer-down').addEventListener('click', () => { if (role.canEdit()) moveLayer(activeLayer, -1); });
-  document.getElementById('layer-move-sel').addEventListener('click', () => { if (role.canEdit()) moveSelectionTo(activeLayer); });
-}
-
-// ---------- 이미지 넣기 (툴바 버튼, 붙여넣기, 끌어다 놓기) ----------
-// 파일은 서버에 올리고(문서와 같은 이미지 저장소) 그림에는 주소만 넣는다
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const MAX_IMAGE_SIDE = 480; // 처음 넣을 때 긴 쪽 최대 길이 (화면 픽셀)
-const imageFiles = (dt) => [...(dt?.files ?? [])].filter((f) => f.type.startsWith('image/'));
-const viewCenter = () => {
-  const r = canvas.getBoundingClientRect();
-  return toWorld(r.left + r.width / 2, r.top + r.height / 2);
-};
-const naturalSize = (url) => new Promise((resolve) => {
-  const img = new Image();
-  img.onload = () => resolve({ w: img.naturalWidth || 200, h: img.naturalHeight || 150 });
-  img.onerror = () => resolve({ w: 200, h: 150 });
-  img.src = url;
-});
-const uploadImage = async (file) => {
-  if (file.size > MAX_IMAGE_BYTES) throw new Error('이미지는 5MB까지 넣을 수 있습니다.');
-  const res = await fetch(`/api/docs/${roomId}/images`, {
-    method: 'POST',
-    headers: { 'Content-Type': file.type || 'application/octet-stream' },
-    body: file,
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error ?? '이미지를 올리지 못했습니다.');
-  return body.url;
-};
-/** 이미지들을 at(그림 좌표) 가운데에 넣고 고른다. 여러 장이면 조금씩 비켜서 */
-const insertImages = async (files, at) => {
-  if (!role.canEdit() || !files.length || !activeLayerUsable()) return;
-  commitText();
-  toast(files.length > 1 ? `이미지 ${files.length}장을 올리는 중...` : '이미지를 올리는 중...');
-  const ids = [];
-  for (const [i, file] of files.entries()) {
-    try {
-      const src = await uploadImage(file);
-      const nat = await naturalSize(src);
-      // 지금 확대 비율에서 화면에 MAX_IMAGE_SIDE 픽셀 이하로 보이게
-      const k = Math.min(1, MAX_IMAGE_SIDE / Math.max(nat.w, nat.h)) / view.k;
-      const w = round(nat.w * k);
-      const h = round(nat.h * k);
-      if (!role.canEdit()) return;
-      ids.push(addShape({ type: 'image', src, x: round(at.x - w / 2 + i * 20), y: round(at.y - h / 2 + i * 20), w, h }));
-    } catch (err) {
-      toast(err.message);
-    }
-  }
-  if (ids.length) { setTool('select'); select(ids); }
-};
-const imageInput = document.getElementById('image-file');
-document.getElementById('insert-image').addEventListener('click', () => { if (role.canEdit()) imageInput.click(); });
-imageInput.addEventListener('change', () => {
-  const files = imageFiles(imageInput);
-  imageInput.value = '';
-  insertImages(files, viewCenter());
-});
-wrap.addEventListener('dragover', (e) => {
-  if (!role.canEdit() || ![...(e.dataTransfer?.types ?? [])].includes('Files')) return;
-  e.preventDefault();
-  e.dataTransfer.dropEffect = 'copy';
-});
-wrap.addEventListener('drop', (e) => {
-  const files = imageFiles(e.dataTransfer);
-  if (!files.length) return;
-  e.preventDefault();
-  insertImages(files, toWorld(e.clientX, e.clientY));
+// ---------- 이미지 넣기 (draw/images.js) ----------
+const { insertImages, imageFiles, viewCenter } = setupImageInsert({
+  roomId, canvas, wrap, toWorld, toast, round, addShape, select, setTool, commitText, activeLayerUsable,
+  canEdit: () => role.canEdit(),
+  zoom: () => view.k,
 });
 
 // ---------- 권한 ----------
@@ -1522,45 +1043,8 @@ layerOrder.observe(render);
 applyView();
 new ResizeObserver(() => presence?.renderPointers()).observe(canvas);
 
-// ---------- SVG 만들기 (내보내기·버전 미리보기) ----------
-/** 도형 목록으로 독립된 SVG 문서를 만든다. 크기는 그림에 맞춤. list.lookup: 화살표가 붙은 도형 찾기 */
-const buildSvg = (list, { background = '#ffffff' } = {}) => {
-  const lookup = list.lookup ?? shapeLookup;
-  // 경계 상자는 화면 밖 임시 SVG에 그려서 잰다
-  const probe = svgEl('svg', { width: 0, height: 0, style: 'position:absolute;left:-9999px;top:0' });
-  const g = svgEl('g');
-  probe.append(g);
-  document.body.append(probe);
-  let box = null;
-  for (const s of list) {
-    const el = drawShape(s, lookup);
-    g.append(el);
-    const b = el.getBBox();
-    const pad = strokePad(s);
-    const cur = [b.x - pad, b.y - pad, b.x + b.width + pad, b.y + b.height + pad];
-    box = box ? [Math.min(box[0], cur[0]), Math.min(box[1], cur[1]), Math.max(box[2], cur[2]), Math.max(box[3], cur[3])] : cur;
-  }
-  probe.remove();
-  const margin = 20;
-  const [x1, y1, x2, y2] = box ?? [0, 0, 400, 300];
-  const w = Math.ceil(x2 - x1 + margin * 2);
-  const h = Math.ceil(y2 - y1 + margin * 2);
-  const svg = svgEl('svg', { xmlns: SVG_NS, width: w, height: h, viewBox: `${x1 - margin} ${y1 - margin} ${w} ${h}` });
-  if (background) svg.append(svgEl('rect', { x: x1 - margin, y: y1 - margin, width: w, height: h, fill: background }));
-  for (const s of list) svg.append(drawShape(s, lookup));
-  return { svg, width: w, height: h };
-};
-/** 그 문서의 도형 목록 (레이어 순서대로, 숨긴 레이어는 뺌). 화살표는 숨긴 도형에도 붙은 자리를 그대로 쓴다 */
-const shapeList = (src) => {
-  const ymap = src.getMap('shapes');
-  const lmap = src.getMap('layers');
-  const lids = layerIdsOf(lmap, src.getArray('layerOrder'));
-  const ids = sortByLayer(idsInOrder(ymap, src.getArray('order')), (id) => ymap.get(id), lids)
-    .filter((id) => !layerInfoOf(lmap, layerOfShape(ymap.get(id), lids)).hidden);
-  const list = ids.map((id) => ymap.get(id));
-  list.lookup = (id) => ymap.get(id);
-  return list;
-};
+// ---------- SVG 만들기 (draw/export.js) ----------
+const buildSvg = (list, opts) => buildSvgOf(list, (s, lookup) => drawShape(s, lookup), { lookup: shapeLookup, ...opts });
 
 // ---------- 버전 기록 ----------
 setupVersions({
@@ -1597,27 +1081,6 @@ setupVersions({
 
 // ---------- 내보내기 ----------
 const exportTitle = () => ytitle.toString().trim() || '제목 없는 그림';
-/** 내보낼 SVG 안 이미지 주소를 data: URL로 바꾼다 (PNG 변환·SVG 파일 단독으로도 보이게) */
-const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
-  const r = new FileReader();
-  r.onload = () => resolve(r.result);
-  r.onerror = reject;
-  r.readAsDataURL(blob);
-});
-const inlineImages = async (svg) => {
-  const cache = new Map();
-  await Promise.all([...svg.querySelectorAll('image')].map(async (el) => {
-    const src = el.getAttribute('href');
-    if (!src || src.startsWith('data:')) return;
-    if (!cache.has(src)) {
-      cache.set(src, fetch(src).then((r) => (r.ok ? r.blob() : Promise.reject())).then(blobToDataUrl).catch(() => null));
-    }
-    const data = await cache.get(src);
-    if (data) el.setAttribute('href', data); else el.remove();
-  }));
-  return svg;
-};
-const svgText = (svg) => `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(svg)}`;
 setupExportMenu([
   {
     label: 'PNG 이미지',

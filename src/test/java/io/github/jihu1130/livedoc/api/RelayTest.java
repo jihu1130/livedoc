@@ -243,7 +243,9 @@ class RelayTest {
         Client g = connectSynced(guest, room);
         for (int i = 0; i < 3; i++) a.sendUpdate(new byte[]{1, (byte) i});
         g.sendUpdate(new byte[]{2});
-        assertNotNull(a.nextBinary(3000)); // 손님 편집까지 중계될 때까지 (alice에게 도착)
+        // 모든 편집이 중계될 때까지: alice의 3번은 손님에게, 손님의 1번은 alice에게 도착
+        for (int i = 0; i < 3; i++) assertNotNull(g.nextBinary(3000));
+        assertNotNull(a.nextBinary(3000));
 
         String forAlice = alice.get("/api/docs/" + room + "/history").body();
         // 두 사람, 각 한 줄. alice는 회원 별명, 손님은 "손님 xxxx", 편집 수
