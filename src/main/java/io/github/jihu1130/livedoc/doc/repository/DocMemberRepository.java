@@ -20,4 +20,9 @@ public interface DocMemberRepository extends JpaRepository<DocMember, Long> {
     @Modifying
     @Query("delete from DocMember x where x.roomId = :roomId")
     int deleteAllInRoom(@Param("roomId") String roomId);
+
+    /** 탈퇴한 회원의 공유 등록 */
+    @Modifying
+    @Query("delete from DocMember x where x.userId = :userId")
+    int deleteAllOfUser(@Param("userId") Long userId);
 }

@@ -31,6 +31,15 @@ public interface DocumentRepository extends JpaRepository<Document, String> {
 
     boolean existsByRoomIdAndDeletedAtIsNull(String roomId);
 
+    /** 회원이 만든 문서 중 휴지통이 아닌 것 */
+    @Query("select d.roomId from Document d where d.ownerId = :userId and d.deletedAt is null")
+    java.util.List<String> findActiveIdsOwnedBy(@Param("userId") Long userId);
+
+    /** 회원이 만든 문서를 모두 휴지통으로 (탈퇴할 때) */
+    @Modifying
+    @Query("update Document d set d.deletedAt = :now where d.ownerId = :userId and d.deletedAt is null")
+    int trashAllOwnedBy(@Param("userId") Long userId, @Param("now") java.time.LocalDateTime now);
+
     /** 수정 시각이 없는 예전 문서는 만든 시각으로 채운다 (정렬용) */
     @Modifying
     @Query("update Document d set d.updatedAt = d.createdAt where d.updatedAt is null")

@@ -23,4 +23,8 @@ public interface RecentDocRepository extends JpaRepository<RecentDoc, Long> {
     @Modifying
     @Query("delete from RecentDoc r where r.roomId = :roomId")
     int deleteAllInRoom(@Param("roomId") String roomId);
+
+    @Modifying
+    @Query("delete from RecentDoc r where r.userId = :userId")
+    int deleteAllOfUser(@Param("userId") Long userId);
 }

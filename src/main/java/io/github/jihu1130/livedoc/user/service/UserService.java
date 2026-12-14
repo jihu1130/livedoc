@@ -53,6 +53,23 @@ public class UserService {
                 .orElseThrow(() -> new AuthException("아이디 또는 비밀번호가 틀렸습니다."));
     }
 
+    /** 비밀번호가 맞는지 (계정 설정에서 지금 비밀번호 확인) */
+    @Transactional(readOnly = true)
+    public boolean passwordMatches(Long userId, String password) {
+        return findById(userId).filter(u -> password != null && encoder.matches(password, u.getPasswordHash())).isPresent();
+    }
+
+    /** 비밀번호 바꾸기 (지금 비밀번호는 호출하는 쪽에서 확인) */
+    @Transactional
+    public void changePassword(Long userId, String current, String next) {
+        if (next == null || !PASSWORD.matcher(next).matches()) {
+            throw new AuthException("새 비밀번호는 영문·숫자·특수문자로 8자 이상 입력하세요.");
+        }
+        if (next.equals(current)) throw new AuthException("지금 비밀번호와 다른 비밀번호를 입력하세요.");
+        User user = repository.findById(userId).orElseThrow(() -> new AuthException("로그인이 필요합니다."));
+        user.setPasswordHash(encoder.encode(next));
+    }
+
     @Transactional(readOnly = true)
     public Optional<User> findById(Long id) {
         return id == null ? Optional.empty() : repository.findById(id);

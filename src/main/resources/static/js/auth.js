@@ -33,10 +33,12 @@ export const renderAuthBox = async (el, { library = false } = {}) => {
     el.replaceChildren(a);
     return;
   }
-  const name = document.createElement('span');
+  // 별명을 누르면 계정 설정 (비밀번호 바꾸기, 탈퇴)
+  const name = document.createElement('a');
   name.className = 'auth-name';
+  name.href = '/account.html';
   name.textContent = user.nickname;
-  name.title = `아이디: ${user.username}`;
+  name.title = `아이디: ${user.username} · 계정 설정`;
   const out = document.createElement('button');
   out.className = 'btn';
   out.type = 'button';

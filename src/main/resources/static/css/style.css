@@ -1126,6 +1126,15 @@ body.home { background: var(--bg); }
 @media (max-width: 860px) {
   .auth-layout { grid-template-columns: minmax(0, 440px); gap: 36px; padding-top: 8px; }
 }
+/* ---------- 계정 설정 ---------- */
+.account-layout { grid-template-columns: minmax(0, 460px); }
+.account-section { margin: 0; font-size: 17px; font-weight: 700; }
+.auth-form.danger-zone { margin-top: 36px; padding-top: 28px; border-top: 1px solid var(--border); }
+.auth-form.danger-zone .hint { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--muted); }
+.auth-form .ok-msg:empty { display: none; }
+.auth-form .ok-msg { margin: 0; padding: 10px 12px; border-left: 3px solid var(--ok); background: #eefaf1; border-radius: 2px; font-size: 13px; }
+a.auth-name { color: inherit; text-decoration: none; }
+a.auth-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 480px) {
   .auth-top { padding: 16px; }
   .auth-layout { padding: 0 12px 48px; }

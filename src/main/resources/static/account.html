@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>계정 설정 · LiveDoc</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="auth-page">
+  <header class="auth-top">
+    <a class="home-link" href="/" title="처음 화면으로">
+      <span class="logo">L</span>
+      <span class="title">LiveDoc</span>
+    </a>
+  </header>
+
+  <main class="auth-layout account-layout">
+    <section class="auth-sheet" aria-labelledby="account-heading">
+      <h1 id="account-heading">계정 설정</h1>
+      <p class="auth-switch" id="account-who"></p>
+
+      <form class="auth-form" id="password-form" autocomplete="on" novalidate>
+        <h2 class="account-section">비밀번호 바꾸기</h2>
+        <input type="text" id="account-username" autocomplete="username" hidden>
+        <div class="field">
+          <label for="current-password">지금 비밀번호</label>
+          <input id="current-password" type="password" autocomplete="current-password" required>
+        </div>
+        <div class="field">
+          <label for="new-password">새 비밀번호</label>
+          <input id="new-password" type="password" autocomplete="new-password" aria-describedby="new-password-hint" required>
+          <small class="field-hint" id="new-password-hint">영문·숫자·특수문자 8자 이상. 바꾸면 다른 브라우저·PC의 로그인은 끝납니다.</small>
+        </div>
+        <div class="field">
+          <label for="new-password2">새 비밀번호 확인</label>
+          <input id="new-password2" type="password" autocomplete="new-password" required>
+        </div>
+        <p class="error" id="password-error" role="alert" aria-live="assertive"></p>
+        <p class="ok-msg" id="password-ok" role="status" aria-live="polite"></p>
+        <button class="btn primary large" type="submit">비밀번호 바꾸기</button>
+      </form>
+
+      <form class="auth-form danger-zone" id="delete-form" novalidate>
+        <h2 class="account-section">탈퇴</h2>
+        <p class="hint">계정이 지워지고 모든 로그인이 끝납니다. <b>내가 만든 문서는 휴지통으로 옮겨져 30일 뒤 영구 삭제</b>되며, 탈퇴하면 되살릴 수 없습니다. 남겨야 할 문서는 먼저 공유 설정에서 다른 회원에게 소유권을 넘기세요.</p>
+        <div class="field">
+          <label for="delete-password">비밀번호</label>
+          <input id="delete-password" type="password" autocomplete="current-password" required>
+        </div>
+        <label class="remember">
+          <input id="delete-confirm" type="checkbox">
+          <span>위 내용을 확인했고 탈퇴합니다.</span>
+        </label>
+        <p class="error" id="delete-error" role="alert" aria-live="assertive"></p>
+        <button class="btn danger large" type="submit">탈퇴하기</button>
+      </form>
+    </section>
+  </main>
+
+  <script type="module" src="/js/account.js"></script>
+</body>
+</html>
