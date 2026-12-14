@@ -28,6 +28,7 @@ const SECTIONS = [
       <tr><td>여러 개 고르기</td><td><kbd>Shift</kbd>+누르기, 또는 빈 곳에서 끌어 네모로 감싸기. 전부는 <kbd>Ctrl</kbd>+<kbd>A</kbd></td></tr>
       <tr><td>크기 바꾸기</td><td>고른 것의 네 모서리 점을 끌기 (<kbd>Shift</kbd>: 비율 유지)</td></tr>
       <tr><td>지우기</td><td><kbd>Delete</kbd></td></tr>
+      <tr><td>앞으로·뒤로</td><td><kbd>Ctrl</kbd>+<kbd>]</kbd> · <kbd>Ctrl</kbd>+<kbd>[</kbd> (Shift까지 누르면 맨 앞·맨 뒤)</td></tr>
       <tr><td>복사·붙여넣기·복제</td><td><kbd>Ctrl</kbd>+<kbd>C</kbd> · <kbd>Ctrl</kbd>+<kbd>V</kbd> · <kbd>Ctrl</kbd>+<kbd>D</kbd></td></tr>
       <tr><td>화살표 다시 잇기</td><td>화살표를 고르면 양 끝에 동그란 점이 생깁니다. 끌어서 다른 도형에 놓으세요.</td></tr>
       <tr><td>되돌리기·다시 하기</td><td><kbd>Ctrl</kbd>+<kbd>Z</kbd> · <kbd>Ctrl</kbd>+<kbd>Y</kbd></td></tr>

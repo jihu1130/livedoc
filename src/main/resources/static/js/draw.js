@@ -458,6 +458,8 @@ function updateToolbar() {
   fillNoneBtn.textContent = shown.fill ? '채우기 있음' : '채우기 없음';
   if (shown.width) widthSelect.value = String(shown.width);
   document.getElementById('delete').disabled = !selected.size || !role.canEdit();
+  document.getElementById('to-front').disabled = !selected.size || !role.canEdit();
+  document.getElementById('to-back').disabled = !selected.size || !role.canEdit();
   document.getElementById('undo').disabled = !role.canEdit() || !undoManager.canUndo();
   document.getElementById('redo').disabled = !role.canEdit() || !undoManager.canRedo();
 }
@@ -494,6 +496,8 @@ toolbar.addEventListener('click', (e) => {
   if (!b) return;
   if (b.dataset.tool) setTool(b.dataset.tool);
   else if (b.id === 'delete') deleteSelected();
+  else if (b.id === 'to-front') reorderSelected('front');
+  else if (b.id === 'to-back') reorderSelected('back');
   else if (b.id === 'undo') undo();
   else if (b.id === 'redo') redo();
 });
@@ -514,6 +518,31 @@ const deleteSelected = () => {
   deleteShapes([...selected]);
   select([]);
 };
+// ---------- 겹치는 순서 ----------
+/** 고른 도형의 겹치는 순서를 바꾼다. where: 'front' 맨 앞 | 'back' 맨 뒤 | 'forward' 한 칸 앞 | 'backward' 한 칸 뒤 */
+const reorderSelected = (where) => {
+  if (!role.canEdit() || !selected.size) return;
+  const ids = orderedIds();
+  let next;
+  if (where === 'front') next = [...ids.filter((id) => !selected.has(id)), ...ids.filter((id) => selected.has(id))];
+  else if (where === 'back') next = [...ids.filter((id) => selected.has(id)), ...ids.filter((id) => !selected.has(id))];
+  else {
+    // 고른 도형을 옆의 고르지 않은 도형 하나와 자리 바꾸기 (앞으로면 뒤쪽부터 처리해서 서로 밀지 않게)
+    next = [...ids];
+    const fwd = where === 'forward';
+    for (let n = 0; n < next.length; n++) {
+      const i = fwd ? next.length - 1 - n : n;
+      const j = fwd ? i + 1 : i - 1;
+      if (selected.has(next[i]) && j >= 0 && j < next.length && !selected.has(next[j])) [next[i], next[j]] = [next[j], next[i]];
+    }
+  }
+  if (next.every((id, i) => id === ids[i]) && order.length === ids.length) return;
+  edit(() => {
+    order.delete(0, order.length);
+    order.insert(0, next);
+  });
+};
+
 undoManager.on('stack-item-added', updateToolbar);
 undoManager.on('stack-item-popped', updateToolbar);
 
@@ -1004,6 +1033,13 @@ document.addEventListener('keydown', (e) => {
   if (mod && k === 'y') { e.preventDefault(); redo(); return; }
   if (mod && k === 'a') { e.preventDefault(); setTool('select'); select(orderedIds()); return; }
   if (mod && k === 'd') { e.preventDefault(); duplicateSelected(); return; }
+  // Ctrl+] 한 칸 앞, Ctrl+[ 한 칸 뒤, Shift까지 누르면 맨 앞·맨 뒤 (자판 배치와 무관하게 e.code로)
+  if (mod && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {
+    e.preventDefault();
+    const up = e.code === 'BracketRight';
+    reorderSelected(e.shiftKey ? (up ? 'front' : 'back') : (up ? 'forward' : 'backward'));
+    return;
+  }
   if (mod && (k === '=' || k === '+')) { e.preventDefault(); zoomAt(view.k * 1.25); return; }
   if (mod && k === '-') { e.preventDefault(); zoomAt(view.k / 1.25); return; }
   if (mod && k === '0') { e.preventDefault(); zoomAt(1); return; }
