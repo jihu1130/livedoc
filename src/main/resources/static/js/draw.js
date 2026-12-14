@@ -17,6 +17,8 @@
 import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
 import { openDocument, createRole, bindTitle, trackRecent, toast } from './common/shell.js';
+import { setupHistory } from './common/history.js';
+import { setupSearchText } from './common/search-text.js';
 import { setupPresence } from './common/presence.js';
 import { connect, SAME_ACCOUNT } from './common/sync.js';
 import { setupShare } from './common/share.js';
@@ -1670,6 +1672,20 @@ setupDrawGuide({ button: document.getElementById('guide') });
 
 // ---------- 서버 연결 ----------
 let firstSync = true;
+// ---------- 편집 기록 · 내용 검색용 본문 ----------
+setupHistory({ roomId, toast });
+const sendSearchText = setupSearchText({
+  roomId,
+  doc,
+  canEdit: () => role.canEdit(),
+  extract: () => {
+    // 글상자의 글자와 레이어 이름
+    const parts = [...shapes.values()].filter((s) => s.type === 'text').map((s) => s.text);
+    if (layers.size) parts.push(...layerIds().map((id) => layerInfo(id).name));
+    return parts.join(' ');
+  },
+});
+
 connect({
   roomId,
   doc,
@@ -1677,6 +1693,7 @@ connect({
   canEdit: role.canEdit,
   onRole: role.set,
   onSynced: () => {
+    sendSearchText(); // 처음 열 때 한 번 (이전 문서도 검색되게)
     titleInput.value = ytitle.toString();
     if (initialTitle && ytitle.length === 0 && role.canEdit()) {
       ytitle.insert(0, initialTitle);

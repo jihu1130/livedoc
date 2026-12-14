@@ -28,9 +28,11 @@ public class DocApiController {
     private final DocAccessService accessService;
     private final DocLibraryService library;
     private final YjsRelayHandler relay;
+    private final io.github.jihu1130.livedoc.doc.service.EditHistoryService history;
 
     public DocApiController(DocService docService, DocAccessService accessService, DocLibraryService library,
-                            YjsRelayHandler relay) {
+                            YjsRelayHandler relay, io.github.jihu1130.livedoc.doc.service.EditHistoryService history) {
+        this.history = history;
         this.docService = docService;
         this.accessService = accessService;
         this.library = library;
@@ -80,6 +82,15 @@ public class DocApiController {
         return ResponseEntity.noContent().build();
     }
 
+    record TextRequest(String text) {}
+
+    /** 내용 검색용 본문 글자 알리기 (편집 권한이 있을 때만 기록). 서버는 Yjs 내용을 해석하지 않으므로 브라우저가 뽑아 보낸다 */
+    @PutMapping("/api/docs/" + ROOM + "/text")
+    public ResponseEntity<Void> text(@PathVariable String roomId, @RequestBody TextRequest req, HttpServletRequest http) {
+        library.recordSearchText(roomId, AuthController.currentUserId(http), req.text());
+        return ResponseEntity.noContent().build();
+    }
+
     /** 문서를 휴지통으로 (소유자만). 접속 중인 사람들은 연결이 끊긴다. 30일 안에 되살릴 수 있다 */
     @DeleteMapping("/api/docs/" + ROOM)
     public ResponseEntity<Void> delete(@PathVariable String roomId, HttpServletRequest http) {
@@ -100,6 +111,17 @@ public class DocApiController {
     public ResponseEntity<Void> deleteForever(@PathVariable String roomId, HttpServletRequest http) {
         library.deleteForever(roomId, AuthController.currentUserId(http));
         return ResponseEntity.noContent().build();
+    }
+
+    /** 편집 기록: 누가 언제 고쳤는지 (최근 것부터, 그 문서를 열 수 있는 사람만) */
+    @GetMapping("/api/docs/" + ROOM + "/history")
+    public io.github.jihu1130.livedoc.doc.service.EditHistoryService.Result history(@PathVariable String roomId,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "30") int size, HttpServletRequest http) {
+        Long userId = AuthController.currentUserId(http);
+        // 손님은 브라우저 구분 값으로 "나"를 알아본다 (중계 서버의 사람 구분과 같은 방식)
+        String me = userId != null ? "u:" + userId
+                : io.github.jihu1130.livedoc.config.BrowserIdFilter.fromCookie(http) instanceof String b ? "b:" + b : null;
+        return history.list(roomId, userId, me, Math.max(page, 0), Math.clamp(size, 1, 100));
     }
 
     // ---------- 소유권 ----------

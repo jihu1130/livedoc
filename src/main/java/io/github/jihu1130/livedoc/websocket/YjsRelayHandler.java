@@ -66,9 +66,12 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
 
     private final DocService docService;
     private final DocAccessService accessService;
+    private final io.github.jihu1130.livedoc.doc.service.EditHistoryService history;
     private final Map<String, Room> rooms = new ConcurrentHashMap<>();
 
-    public YjsRelayHandler(DocService docService, DocAccessService accessService) {
+    public YjsRelayHandler(DocService docService, DocAccessService accessService,
+                           io.github.jihu1130.livedoc.doc.service.EditHistoryService history) {
+        this.history = history;
         this.docService = docService;
         this.accessService = accessService;
     }
@@ -128,6 +131,7 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
 
     private void handleUpdate(Room room, WebSocketSession sender, byte[] update) throws IOException {
         Long id = docService.save(room.id, update);
+        history.recordEdit(room.id, userIdOf(sender), personOf(sender)); // 누가 언제 편집했는지 (편집 기록)
         long now = System.currentTimeMillis();
         if (now - room.updatedSavedAt > UPDATED_AT_INTERVAL_MS) {
             room.updatedSavedAt = now;

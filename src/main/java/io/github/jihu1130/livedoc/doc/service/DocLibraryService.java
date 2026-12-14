@@ -41,8 +41,12 @@ public class DocLibraryService {
         }
     }
 
+    /** snippet: 검색어가 제목이 아니라 본문에서 찾아졌을 때 그 앞뒤 글자 (아니면 null) */
     public record Item(String roomId, String type, String title, DocRole role,
-                       LocalDateTime createdAt, LocalDateTime updatedAt) {}
+                       LocalDateTime createdAt, LocalDateTime updatedAt, String snippet) {}
+
+    static final int SEARCH_TEXT_MAX = 100_000;
+    private static final int SNIPPET_SIDE = 40;
 
     public record Result(List<Item> items, int page, int totalPages, long total) {}
 
@@ -53,10 +57,12 @@ public class DocLibraryService {
     private final RecentDocRepository recents;
     private final DocVersionRepository versions;
     private final DocAccessService access;
+    private final io.github.jihu1130.livedoc.doc.repository.DocEditRepository docEdits;
 
     public DocLibraryService(DocumentRepository documents, DocMemberRepository members, DocUpdateRepository updates,
                              DocImageRepository images, RecentDocRepository recents, DocVersionRepository versions,
-                             DocAccessService access) {
+                             DocAccessService access, io.github.jihu1130.livedoc.doc.repository.DocEditRepository docEdits) {
+        this.docEdits = docEdits;
         this.documents = documents;
         this.members = members;
         this.updates = updates;
@@ -84,8 +90,33 @@ public class DocLibraryService {
                 d.getTitle() == null ? "" : d.getTitle(),
                 filter == Filter.OWNED ? DocRole.OWNER : memberRoles.getOrDefault(d.getRoomId(), DocRole.VIEWER),
                 d.getCreatedAt(),
-                d.getUpdatedAt())).toList();
+                d.getUpdatedAt(),
+                snippet(d, query))).toList();
         return new Result(items, result.getNumber(), Math.max(result.getTotalPages(), 1), result.getTotalElements());
+    }
+
+    /** 검색어가 제목에 없고 본문에 있으면 그 앞뒤 글자 ("…앞 글자 검색어 뒤 글자…") */
+    static String snippet(Document d, String query) {
+        String q = query == null ? "" : query.strip().toLowerCase();
+        String text = d.getSearchText();
+        if (q.isEmpty() || text == null) return null;
+        if (d.getTitle() != null && d.getTitle().toLowerCase().contains(q)) return null;
+        int at = text.toLowerCase().indexOf(q);
+        if (at < 0) return null;
+        int from = Math.max(0, at - SNIPPET_SIDE);
+        int to = Math.min(text.length(), at + q.length() + SNIPPET_SIDE);
+        return (from > 0 ? "…" : "") + text.substring(from, to) + (to < text.length() ? "…" : "");
+    }
+
+    /** 편집할 수 있는 사람이 알려준 본문 글자를 기록 (내용 검색용). 편집 권한이 없으면 무시 */
+    @Transactional
+    public void recordSearchText(String roomId, Long userId, String text) {
+        if (text == null) return;
+        if (access.roleOf(roomId, userId).filter(DocRole::canEdit).isEmpty()) return;
+        String t = text.replaceAll("\\s+", " ").strip();
+        if (t.length() > SEARCH_TEXT_MAX) t = t.substring(0, SEARCH_TEXT_MAX);
+        String value = t.isEmpty() ? null : t;
+        documents.findById(roomId).ifPresent(doc -> doc.setSearchText(value));
     }
 
     /** 편집할 수 있는 사람이 본 제목을 기록 (문서함 표시용). 편집 권한이 없으면 무시 */
@@ -178,6 +209,7 @@ public class DocLibraryService {
         members.deleteAllInRoom(roomId);
         recents.deleteAllInRoom(roomId);
         versions.deleteAllInRoom(roomId);
+        docEdits.deleteAllInRoom(roomId);
         documents.delete(doc);
     }
 }

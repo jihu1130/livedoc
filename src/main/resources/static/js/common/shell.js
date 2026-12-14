@@ -30,7 +30,7 @@ const showBlocked = (heading, message, action) => {
   document.querySelector('.pointer-layer')?.remove();
   document.querySelector('.share-dialog')?.close();
   document.querySelector('.export')?.remove();
-  for (const id of ['users', 'me', 'status', 'copy-link', 'room-id', 'share', 'role-badge', 'versions']) {
+  for (const id of ['users', 'me', 'status', 'copy-link', 'room-id', 'share', 'role-badge', 'versions', 'history']) {
     document.getElementById(id)?.remove();
   }
 };

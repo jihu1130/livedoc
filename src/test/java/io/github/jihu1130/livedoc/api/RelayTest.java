@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 실시간 중계(WebSocket /ws/{문서}): 편집 내용이 누구에게 어떤 종류로 가는지.
@@ -227,5 +228,41 @@ class RelayTest {
         owner.put("/api/docs/" + room + "/sharing/link", "{\"linkAccess\":\"NONE\"}");
         Client stranger = connect(new TestBrowser(port), room);
         assertEquals(4403, stranger.closed.get(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void 편집_기록은_사람마다_묶어_남고_보는_사람의_것은_나로_표시된다() throws Exception {
+        TestBrowser alice = new TestBrowser(port);
+        alice.signup();
+        String room = alice.createDoc("DOC"); // 기본 링크 권한: 누구나 편집
+        alice.visit(room);
+        TestBrowser guest = new TestBrowser(port);
+        guest.visit(room);
+
+        Client a = connectSynced(alice, room);
+        Client g = connectSynced(guest, room);
+        for (int i = 0; i < 3; i++) a.sendUpdate(new byte[]{1, (byte) i});
+        g.sendUpdate(new byte[]{2});
+        assertNotNull(a.nextBinary(3000)); // 손님 편집까지 중계될 때까지 (alice에게 도착)
+
+        String forAlice = alice.get("/api/docs/" + room + "/history").body();
+        // 두 사람, 각 한 줄. alice는 회원 별명, 손님은 "손님 xxxx", 편집 수
+        assertEquals(2, count(forAlice, "\"startedAt\""), forAlice);
+        assertTrue(forAlice.contains("\"edits\":3"), forAlice);
+        assertTrue(forAlice.contains("\"name\":\"손님 "), forAlice);
+        assertEquals(1, count(forAlice, "\"me\":true"), forAlice);
+        // 손님에게는 손님 줄이 "나"
+        String forGuest = guest.get("/api/docs/" + room + "/history").body();
+        assertTrue(forGuest.matches("(?s).*\"name\":\"손님 [0-9a-f]{4}\",\"member\":false,\"me\":true.*"), forGuest);
+
+        // 문서를 열 수 없는 사람은 볼 수 없다
+        alice.put("/api/docs/" + room + "/sharing/link", "{\"linkAccess\":\"NONE\"}");
+        assertEquals(403, new TestBrowser(port).get("/api/docs/" + room + "/history").status());
+    }
+
+    static int count(String s, String part) {
+        int n = 0;
+        for (int i = s.indexOf(part); i >= 0; i = s.indexOf(part, i + 1)) n++;
+        return n;
     }
 }

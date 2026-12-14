@@ -150,6 +150,39 @@ class DocAccessApiTest {
         assertNull(owner.roleIn(room));
     }
 
+    @Test
+    void 내_문서함은_제목과_본문으로_찾고_본문에서_찾으면_앞뒤_글자를_보여준다() {
+        TestBrowser owner = browser();
+        owner.signup();
+        String meeting = owner.createDoc("DOC");
+        owner.put("/api/docs/" + meeting + "/title", "{\"title\":\"주간 회의\"}");
+        owner.put("/api/docs/" + meeting + "/text",
+                "{\"text\":\"첫째 줄\\n\\n  참석자: 김철수, 이영희.  다음 회의에서 예산안을 확정한다.\"}");
+        String plan = owner.createDoc("SHEET");
+        owner.put("/api/docs/" + plan + "/title", "{\"title\":\"예산 계획\"}");
+
+        // 본문에서 찾음 → 앞뒤 글자 (공백 정리)
+        String byBody = owner.get("/api/me/docs?q=" + enc("이영희")).body();
+        assertTrue(byBody.contains(meeting) && !byBody.contains(plan), byBody);
+        assertTrue(byBody.contains("\"snippet\":\"첫째 줄 참석자: 김철수, 이영희. 다음 회의에서 예산안을 확정한다.\""), byBody);
+        // 제목에서 찾으면 snippet 없음, 제목·본문 모두 찾음
+        String both = owner.get("/api/me/docs?q=" + enc("예산")).body();
+        assertTrue(both.contains(meeting) && both.contains(plan), both);
+        assertTrue(both.contains("\"snippet\":null"), both);
+
+        // 보기 권한으로는 본문을 바꿀 수 없다 (무시)
+        owner.put("/api/docs/" + meeting + "/sharing/link", "{\"linkAccess\":\"VIEW\"}");
+        TestBrowser viewer = browser();
+        viewer.put("/api/docs/" + meeting + "/text", "{\"text\":\"가짜 내용\"}");
+        assertFalse(owner.get("/api/me/docs?q=" + enc("가짜")).body().contains(meeting));
+        // %나 _는 그대로의 글자로 찾지 않고 무시 (모든 문서가 걸리지 않게)
+        assertTrue(owner.get("/api/me/docs?q=" + enc("이영희%")).body().contains(meeting));
+    }
+
+    static String enc(String s) {
+        return java.net.URLEncoder.encode(s, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     @org.springframework.beans.factory.annotation.Autowired
     io.github.jihu1130.livedoc.doc.service.DocLibraryService library;
 

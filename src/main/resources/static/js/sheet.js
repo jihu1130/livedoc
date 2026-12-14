@@ -14,6 +14,8 @@
 import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
 import { openDocument, createRole, bindTitle, trackRecent, toast } from './common/shell.js';
+import { setupHistory } from './common/history.js';
+import { setupSearchText } from './common/search-text.js';
 import { setupPresence } from './common/presence.js';
 import { connect, SAME_ACCOUNT } from './common/sync.js';
 import { setupShare } from './common/share.js';
@@ -1564,6 +1566,23 @@ renderSelection();
 focusGrid();
 
 // ---------- 서버 연결 ----------
+// ---------- 편집 기록 · 내용 검색용 본문 ----------
+setupHistory({ roomId, toast });
+const sendSearchText = setupSearchText({
+  roomId,
+  doc,
+  canEdit: () => role.canEdit(),
+  extract: () => {
+    // 시트 이름과 칸에 입력한 글자 (수식은 빼고)
+    const parts = [];
+    for (const id of sheetIds()) {
+      parts.push(sheetNameOf(id));
+      for (const raw of sheetMaps(id).cells.values()) if (typeof raw === 'string' && !raw.startsWith('=')) parts.push(raw);
+    }
+    return parts.join(' ');
+  },
+});
+
 connect({
   roomId,
   doc,
@@ -1571,6 +1590,7 @@ connect({
   canEdit: role.canEdit,
   onRole: role.set,
   onSynced: () => {
+    sendSearchText(); // 처음 열 때 한 번 (이전 문서도 검색되게)
     titleInput.value = ytitle.toString();
     if (initialTitle && ytitle.length === 0 && role.canEdit()) {
       ytitle.insert(0, initialTitle);

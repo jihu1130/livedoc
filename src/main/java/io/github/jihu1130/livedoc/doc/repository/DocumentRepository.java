@@ -10,14 +10,14 @@ import org.springframework.data.repository.query.Param;
 
 public interface DocumentRepository extends JpaRepository<Document, String> {
 
-    /** 내가 만든 문서 (제목에 q가 들어간 것, q는 소문자 %검색어% 형태) */
+    /** 내가 만든 문서 (제목이나 본문에 q가 들어간 것, q는 소문자 %검색어% 형태) */
     @Query("select d from Document d where d.ownerId = :userId and d.deletedAt is null"
-            + " and lower(coalesce(d.title, '')) like :q")
+            + " and (lower(coalesce(d.title, '')) like :q or lower(coalesce(d.searchText, '')) like :q)")
     Page<Document> findOwned(@Param("userId") Long userId, @Param("q") String q, Pageable pageable);
 
-    /** 소유자가 나를 회원으로 등록한 문서 */
+    /** 소유자가 나를 회원으로 등록한 문서 (제목이나 본문에 q) */
     @Query("select d from Document d where d.roomId in (select m.roomId from DocMember m where m.userId = :userId)"
-            + " and d.deletedAt is null and lower(coalesce(d.title, '')) like :q")
+            + " and d.deletedAt is null and (lower(coalesce(d.title, '')) like :q or lower(coalesce(d.searchText, '')) like :q)")
     Page<Document> findShared(@Param("userId") Long userId, @Param("q") String q, Pageable pageable);
 
     /** 내 휴지통 (제목에 q가 들어간 것) */

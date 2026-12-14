@@ -45,6 +45,13 @@ public class Document {
      */
     private LocalDateTime deletedAt;
 
+    /**
+     * 내용 검색용 본문 글자 (편집자 브라우저가 알려준다, 공백 정리, 최대 100,000자).
+     * 서버는 Yjs 내용을 해석하지 않으므로 이것으로 찾는다. 아직 아무도 열지 않은 예전 문서는 null
+     */
+    @Column(length = 100_000)
+    private String searchText;
+
     protected Document() {
     }
 
@@ -98,6 +105,14 @@ public class Document {
 
     public void markUpdated() {
         this.updatedAt = LocalDateTime.now();
+    }
+
+    public String getSearchText() {
+        return searchText;
+    }
+
+    public void setSearchText(String searchText) {
+        this.searchText = searchText;
     }
 
     public LocalDateTime getDeletedAt() {

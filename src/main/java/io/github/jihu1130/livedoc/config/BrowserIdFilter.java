@@ -54,7 +54,8 @@ public class BrowserIdFilter extends OncePerRequestFilter {
         return !(path.startsWith("/doc/") || path.startsWith("/ws/"));
     }
 
-    private static String fromCookie(HttpServletRequest request) {
+    /** 요청의 브라우저 구분 쿠키 값 (없거나 형식이 틀리면 null). 필터가 붙지 않는 API에서도 쓴다 */
+    public static String fromCookie(HttpServletRequest request) {
         Cookie[] cookies = request.getCookies();
         if (cookies == null) return null;
         for (Cookie c : cookies) {

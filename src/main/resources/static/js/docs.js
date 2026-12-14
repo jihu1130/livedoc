@@ -110,6 +110,7 @@ const row = (item) => {
   meta.append(el('span', 'mono', item.roomId), el('span', '', `수정 ${when(item.updatedAt)}`));
   meta.lastChild.title = new Date(item.updatedAt).toLocaleString('ko-KR');
   text.append(title, meta);
+  if (item.snippet) text.append(el('span', 'library-snippet', item.snippet)); // 본문에서 찾은 부분
   a.append(icon, text);
   if (item.role !== 'OWNER') a.append(el('span', `role-chip ${item.role.toLowerCase()}`, ROLE_LABEL[item.role]));
 
@@ -139,7 +140,7 @@ const row = (item) => {
 };
 
 const emptyText = () => {
-  if (state.q) return `"${state.q}" 제목의 문서가 없습니다.`;
+  if (state.q) return `"${state.q}"이(가) 제목이나 내용에 들어간 문서가 없습니다.`;
   if (state.filter === 'trash') return '휴지통이 비어 있습니다. 삭제한 문서는 30일 동안 여기에 있다가 영구 삭제됩니다.';
   return state.filter === 'owned'
     ? '아직 만든 문서가 없습니다. 위의 버튼으로 새 문서를 만들어 보세요.'
