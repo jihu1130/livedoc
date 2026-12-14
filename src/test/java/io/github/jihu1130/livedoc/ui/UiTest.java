@@ -42,6 +42,11 @@ class UiTest {
     @LocalServerPort
     int port;
 
+    @org.springframework.beans.factory.annotation.Autowired io.github.jihu1130.livedoc.doc.repository.DocImageRepository imageRepo;
+    @org.springframework.beans.factory.annotation.Autowired io.github.jihu1130.livedoc.doc.repository.DocUpdateRepository updateRepo;
+    @org.springframework.beans.factory.annotation.Autowired io.github.jihu1130.livedoc.doc.repository.DocVersionRepository versionRepo;
+    @org.springframework.beans.factory.annotation.Autowired org.springframework.transaction.support.TransactionTemplate tx;
+
     final List<BrowserContext> contexts = new ArrayList<>();
 
     @BeforeAll
@@ -352,6 +357,12 @@ class UiTest {
 
         // 다른 사람 화면에도 같은 이미지
         assertThat(b.locator("#shapes image")).hasAttribute("href", image.getAttribute("href"));
+
+        // 실제 Yjs 기록에서 주소를 찾으므로, 이미지 정리를 바로 돌려도 이 이미지는 남는다
+        String imageId = image.getAttribute("href").substring("/api/images/".length());
+        Thread.sleep(20);
+        new io.github.jihu1130.livedoc.doc.service.ImageCleanupService(imageRepo, updateRepo, versionRepo, tx, java.time.Duration.ZERO).cleanup();
+        assertEquals(true, imageRepo.existsById(imageId));
 
         // 모서리를 끌어 줄여도 비율 유지
         var handle = a.locator("#selection [data-handle=se]").boundingBox();
