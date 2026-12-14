@@ -37,6 +37,19 @@ public class ImageController {
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("url", "/api/images/" + id));
     }
 
+    /**
+     * 다른 문서의 이미지를 이 문서로 복사한다 (다른 문서에서 복사해 붙여넣을 때).
+     * 본문: {"url": "/api/images/{id}"}. 응답: {"url": 이 문서의 이미지 주소}. 이미 이 문서의 이미지면 같은 주소
+     */
+    @PostMapping("/api/docs/{roomId:[A-Za-z0-9_-]{1,64}}/images/copy")
+    public Map<String, String> copy(@PathVariable String roomId, @RequestBody Map<String, String> body, HttpServletRequest http) {
+        String url = body == null ? null : body.get("url");
+        java.util.regex.Matcher m = url == null ? null : java.util.regex.Pattern.compile("^/api/images/([0-9a-f]{32})$").matcher(url);
+        if (m == null || !m.matches()) throw new AccessException(400, "이미지 주소가 올바르지 않습니다.");
+        String id = imageService.copyTo(roomId, m.group(1), AuthController.currentUserId(http));
+        return Map.of("url", "/api/images/" + id);
+    }
+
     @GetMapping("/api/images/{id:[0-9a-f]{32}}")
     public ResponseEntity<byte[]> get(@PathVariable String id, HttpServletRequest http) {
         DocImage image = imageService.get(id, AuthController.currentUserId(http));

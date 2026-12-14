@@ -394,6 +394,41 @@ class UiTest {
         assertEquals(List.of(0x3b, 0x82, 0xf6), List.of(center.getRed(), center.getGreen(), center.getBlue()));
     }
 
+    /** 붙여넣기 이벤트를 보낸다 (type: text/plain, text/html …) */
+    void paste(Page page, String selector, String type, String data) {
+        page.evaluate("([sel, type, data]) => { const dt = new DataTransfer(); dt.setData(type, data);"
+                + " const el = sel ? document.querySelector(sel) : document;"
+                + " el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }",
+                List.of(selector == null ? "" : selector, type, data));
+    }
+
+    @Test
+    void 다른_문서에서_붙여넣은_이미지는_이_문서로_복사된다() throws Exception {
+        // 원본: 그림판 A에 이미지
+        Page a = open(createDoc("DRAW"));
+        a.locator("#image-file").setInputFiles(new com.microsoft.playwright.options.FilePayload("blue.png", "image/png", bluePng()));
+        assertThat(a.locator("#shapes image")).hasCount(1);
+        String original = a.locator("#shapes image").getAttribute("href");
+
+        // 그림판 B에 그림판 복사 형식으로 붙여넣기 → 새 주소
+        Page b = open(createDoc("DRAW"));
+        paste(b, null, "text/plain", "livedoc-draw:[{\"id\":\"x\",\"s\":{\"type\":\"image\",\"src\":\"" + original
+                + "\",\"x\":10,\"y\":10,\"w\":30,\"h\":20}}]");
+        Locator pasted = b.locator("#shapes image");
+        assertThat(pasted).hasCount(1);
+        assertThat(pasted).hasAttribute("href", Pattern.compile("^/api/images/[0-9a-f]{32}$"));
+        assertNotEquals(original, pasted.getAttribute("href"));
+
+        // 워드 문서 C에 HTML로 붙여넣기 (전체 주소) → 이 문서 이미지 경로로 바뀜
+        Page c = open(createDoc("DOC"));
+        c.locator(".ql-editor").click();
+        paste(c, ".ql-editor", "text/html", "<p>사진</p><img src=\"http://localhost:" + port + original + "\">");
+        Locator docImg = c.locator(".ql-editor img");
+        assertThat(docImg).hasCount(1);
+        assertThat(docImg).hasAttribute("src", Pattern.compile("^/api/images/[0-9a-f]{32}$"));
+        assertNotEquals(original, docImg.getAttribute("src"));
+    }
+
     @Test
     void 그림판_겹치는_순서_바꾸기() throws Exception {
         Page page = open(createDoc("DRAW"));

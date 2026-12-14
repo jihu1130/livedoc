@@ -14,6 +14,7 @@ import { setupHeaders } from './doc/headers.js';
 import { setupDocGuide } from './doc/guide.js';
 import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
 import { setupVersions, replaceText, replaceMap } from './common/versions.js';
+import { copyImageToDoc, IMAGE_URL } from './common/image-copy.js';
 
 Quill.register('modules/cursors', QuillCursors);
 registerPageBreak(Quill);
@@ -197,6 +198,42 @@ quill.root.addEventListener('drop', (e) => {
   }
   files.forEach(uploadImage);
 }, true);
+
+// 다른 문서에서 복사해 붙여넣은 이미지(<img src=".../api/images/...">)는 이 문서로 복사한 주소로 바꾼다.
+// 붙여넣은 HTML은 주소가 "http://이 서버/api/images/..."처럼 전체 주소일 때가 많아 경로로 줄인다.
+const Delta = Quill.import('delta');
+const localImagePath = (src) => {
+  if (typeof src !== 'string') return null;
+  try {
+    const u = new URL(src, location.origin);
+    return u.origin === location.origin && IMAGE_URL.test(u.pathname) ? u.pathname : null;
+  } catch {
+    return null;
+  }
+};
+/** 본문에서 image 값이 from인 것을 to로 바꾼다 (크기 등 다른 속성은 그대로) */
+const replaceImageSrc = (from, to) => {
+  const change = new Delta();
+  let index = 0; // 본문 위치
+  let done = 0; // change가 지나온 위치 (바꿔도 길이 1 → 1이라 위치가 밀리지 않음)
+  for (const op of quill.getContents().ops) {
+    if (op.insert?.image === from) {
+      change.retain(index - done).delete(1).insert({ image: to }, op.attributes);
+      done = index + 1;
+    }
+    index += typeof op.insert === 'string' ? op.insert.length : 1;
+  }
+  if (change.ops.length) quill.updateContents(change, 'api');
+};
+quill.on('text-change', (delta, _old, source) => {
+  if (source !== 'user' || !role.canEdit()) return;
+  for (const op of delta.ops) {
+    const src = op.insert?.image;
+    const path = localImagePath(src);
+    if (!path) continue;
+    copyImageToDoc(roomId, path).then((url) => { if (url !== src) replaceImageSrc(src, url); });
+  }
+});
 
 // ---------- 권한 (보기 전용이면 본문·제목을 고칠 수 없음) ----------
 const titleInput = document.getElementById('doc-title');

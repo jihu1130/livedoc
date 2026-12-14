@@ -23,6 +23,7 @@ import { setupShare } from './common/share.js';
 import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
 import { setupVersions, replaceText, replaceMap, replaceArray } from './common/versions.js';
 import { setupDrawGuide } from './draw/guide.js';
+import { copyImageToDoc } from './common/image-copy.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const LOCAL = 'local-edit'; // 내 편집 transaction 표시 (실행 취소 대상)
@@ -1228,7 +1229,15 @@ document.addEventListener('paste', (e) => {
   // 같은 것을 여러 번 붙이면 조금씩 비켜서
   if (text !== lastClip) { lastClip = text; pasteCount = 0; }
   pasteCount += 1;
-  pasteItems(items.filter((it) => it && typeof it.id === 'string' && it.s && typeof it.s.type === 'string'), pasteCount * 20);
+  const offset = pasteCount * 20;
+  const valid = items.filter((it) => it && typeof it.id === 'string' && it.s && typeof it.s.type === 'string');
+  // 다른 문서의 이미지는 이 문서로 복사한 주소로 바꿔서 넣는다 (같은 문서 이미지는 서버가 그대로 돌려줌)
+  const srcs = [...new Set(valid.filter((it) => it.s.type === 'image').map((it) => it.s.src))];
+  if (!srcs.length) { pasteItems(valid, offset); return; }
+  Promise.all(srcs.map(async (src) => [src, await copyImageToDoc(roomId, src)])).then((pairs) => {
+    const map = new Map(pairs);
+    pasteItems(valid.map((it) => (it.s.type === 'image' ? { ...it, s: { ...it.s, src: map.get(it.s.src) } } : it)), offset);
+  });
 });
 
 // ---------- 레이어 창 ----------

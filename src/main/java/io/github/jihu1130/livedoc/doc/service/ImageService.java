@@ -42,6 +42,22 @@ public class ImageService {
         return id;
     }
 
+    /**
+     * 이미지를 roomId 문서로 복사하고 새 id를 돌려준다. 이미 그 문서의 이미지면 그대로.
+     * roomId는 편집 권한, 원본은 볼 권한이 있어야 한다 (볼 수 없는 이미지를 복사로 꺼내 갈 수 없게)
+     */
+    @Transactional
+    public String copyTo(String roomId, String sourceId, Long userId) {
+        DocRole role = accessService.roleOf(roomId, userId)
+                .orElseThrow(() -> new AccessException(403, "이 문서를 열 권한이 없습니다."));
+        if (!role.canEdit()) throw new AccessException(403, "보기 권한으로는 이미지를 넣을 수 없습니다.");
+        DocImage source = get(sourceId, userId);
+        if (source.getRoomId().equals(roomId)) return sourceId;
+        String id = UUID.randomUUID().toString().replace("-", "");
+        images.save(new DocImage(id, roomId, source.getContentType(), source.getData()));
+        return id;
+    }
+
     @Transactional(readOnly = true)
     public DocImage get(String id, Long userId) {
         DocImage image = images.findById(id).orElseThrow(() -> new AccessException(404, "이미지를 찾을 수 없습니다."));

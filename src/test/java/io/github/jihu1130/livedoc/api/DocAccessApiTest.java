@@ -171,6 +171,42 @@ class DocAccessApiTest {
     }
 
     @Test
+    void 다른_문서의_이미지는_볼_수_있을_때만_복사되고_복사본은_이_문서_권한을_따른다() {
+        TestBrowser alice = browser();
+        alice.signup();
+        String roomA = alice.createDoc("DRAW");
+        alice.put("/api/docs/" + roomA + "/sharing/link", "{\"linkAccess\":\"NONE\"}");
+        String original = alice.sendBytes("/api/docs/" + roomA + "/images", "image/png", PNG).field("url");
+
+        TestBrowser bob = browser();
+        bob.signup();
+        String roomB = bob.createDoc("DRAW");
+        bob.put("/api/docs/" + roomB + "/sharing/link", "{\"linkAccess\":\"VIEW\"}");
+        String body = "{\"url\":\"" + original + "\"}";
+
+        // 볼 수 없는 이미지는 복사로도 꺼내 갈 수 없다
+        assertEquals(403, bob.post("/api/docs/" + roomB + "/images/copy", body).status());
+
+        // A를 볼 수 있게 되면 복사된다 (새 주소)
+        alice.put("/api/docs/" + roomA + "/sharing/link", "{\"linkAccess\":\"VIEW\"}");
+        TestBrowser.Response copied = bob.post("/api/docs/" + roomB + "/images/copy", body);
+        assertEquals(200, copied.status());
+        String copy = copied.field("url");
+        assertTrue(copy.matches("/api/images/[0-9a-f]{32}") && !copy.equals(original), copy);
+
+        // A를 다시 닫아도 복사본은 B 문서 권한을 따른다: B를 열 수 있는 사람은 보인다
+        alice.put("/api/docs/" + roomA + "/sharing/link", "{\"linkAccess\":\"NONE\"}");
+        TestBrowser carol = browser();
+        assertEquals(403, carol.get(original).status());
+        assertEquals(200, carol.get(copy).status());
+
+        // 이미 이 문서의 이미지면 같은 주소, 보기 권한으로는 복사 불가, 이상한 주소는 거절
+        assertEquals(copy, bob.post("/api/docs/" + roomB + "/images/copy", "{\"url\":\"" + copy + "\"}").field("url"));
+        assertEquals(403, carol.post("/api/docs/" + roomB + "/images/copy", "{\"url\":\"" + copy + "\"}").status());
+        assertEquals(400, bob.post("/api/docs/" + roomB + "/images/copy", "{\"url\":\"https://evil.example/x.png\"}").status());
+    }
+
+    @Test
     void 가입_규칙과_로그인() {
         TestBrowser b = browser();
         assertEquals(400, b.post("/api/auth/signup", "{\"username\":\"ab\",\"password\":\"password123\"}").status());
