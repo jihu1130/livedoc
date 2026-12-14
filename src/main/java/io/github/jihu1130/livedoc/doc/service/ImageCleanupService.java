@@ -63,12 +63,27 @@ public class ImageCleanupService {
         this.grace = grace;
     }
 
+    /**
+     * 서버를 켤 때도 한 번 (가끔 켜는 서버는 새벽에 꺼져 있어 매일 정리가 돌지 않으므로).
+     * 기록이 많으면 오래 걸릴 수 있어 켜기를 기다리게 하지 않고 따로 돌린다.
+     */
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void cleanupOnStartup() {
+        if (!cleanupOnStartup) return;
+        Thread t = new Thread(this::scheduledCleanup, "image-cleanup");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    @Value("${livedoc.images.cleanup-on-startup:true}")
+    private boolean cleanupOnStartup;
+
     /** 매일 새벽 4시 30분 */
     @Scheduled(cron = "${livedoc.images.cleanup-cron:0 30 4 * * *}")
     public void scheduledCleanup() {
         try {
             int n = cleanup();
-            if (n > 0) log.info("쓰지 않는 이미지 {}개를 지웠습니다.", n);
+            log.info("이미지 정리: 쓰지 않는 이미지 {}개를 지웠습니다.", n);
         } catch (RuntimeException e) {
             log.warn("이미지 정리 실패", e);
         }
