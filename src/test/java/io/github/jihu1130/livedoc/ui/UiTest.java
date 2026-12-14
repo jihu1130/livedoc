@@ -306,4 +306,150 @@ class UiTest {
         page.keyboard().press("Control+z");
         assertThat(page.locator("#shapes > *")).hasCount(0);
     }
+
+    /** 캔버스 위 (x, y)에서 (x2, y2)까지 마우스로 끈다 (캔버스 왼쪽 위 기준) */
+    void dragOnCanvas(Page page, double x, double y, double x2, double y2) {
+        var box = page.locator("#canvas").boundingBox();
+        page.mouse().move(box.x + x, box.y + y);
+        page.mouse().down();
+        page.mouse().move(box.x + x2, box.y + y2, new com.microsoft.playwright.Mouse.MoveOptions().setSteps(5));
+        page.mouse().up();
+    }
+
+    /** 그려진 도형의 보이는 요소 태그를 겹치는 순서대로 (뒤 → 앞) */
+    @SuppressWarnings("unchecked")
+    List<String> shapeTags(Page page) {
+        return (List<String>) page.evaluate("[...document.querySelectorAll('#shapes > g')].map(g => g.firstChild.tagName)");
+    }
+
+    /** 가로 300 × 세로 200, 파란 바탕 PNG */
+    static byte[] bluePng() throws Exception {
+        var img = new java.awt.image.BufferedImage(300, 200, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var g = img.createGraphics();
+        g.setColor(new java.awt.Color(0x3b, 0x82, 0xf6));
+        g.fillRect(0, 0, 300, 200);
+        g.dispose();
+        var out = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(img, "png", out);
+        return out.toByteArray();
+    }
+
+    @Test
+    void 그림판_이미지_넣기_다른_사람에게_보이고_PNG에_들어간다() throws Exception {
+        String room = createDoc("DRAW");
+        Page a = open(room);
+        Page b = open(room);
+        a.locator("#image-file").setInputFiles(new com.microsoft.playwright.options.FilePayload("blue.png", "image/png", bluePng()));
+
+        Locator image = a.locator("#shapes image");
+        assertThat(image).hasCount(1);
+        assertThat(image).hasAttribute("href", Pattern.compile("^/api/images/[0-9a-f]{32}$"));
+        // 원래 비율(3:2) 그대로, 넣은 뒤 바로 선택됨
+        double w = Double.parseDouble(image.getAttribute("width"));
+        double h = Double.parseDouble(image.getAttribute("height"));
+        assertEquals(1.5, w / h, 0.01);
+        assertThat(a.locator("#selection [data-handle]")).hasCount(4);
+
+        // 다른 사람 화면에도 같은 이미지
+        assertThat(b.locator("#shapes image")).hasAttribute("href", image.getAttribute("href"));
+
+        // 모서리를 끌어 줄여도 비율 유지
+        var handle = a.locator("#selection [data-handle=se]").boundingBox();
+        a.mouse().move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+        a.mouse().down();
+        a.mouse().move(handle.x - 100, handle.y - 20, new com.microsoft.playwright.Mouse.MoveOptions().setSteps(5));
+        a.mouse().up();
+        double w2 = Double.parseDouble(image.getAttribute("width"));
+        assertNotEquals(w, w2);
+        assertEquals(1.5, w2 / Double.parseDouble(image.getAttribute("height")), 0.01);
+
+        // PNG로 내보내면 이미지가 파일 안에 들어 있다 (가운데가 파란색)
+        // 브라우저 다운로드 대신 페이지 안에서 내려받을 파일을 가로챈다
+        // (Playwright 1.49 드라이버가 다운로드가 있는 창을 닫을 때 멈추는 문제를 피함)
+        a.evaluate("HTMLAnchorElement.prototype.click = function () { window.__download = this.href; }");
+        a.locator("#export").click();
+        a.locator("#export-menu button", new Page.LocatorOptions().setHasText("PNG")).click();
+        a.waitForFunction("() => window.__download");
+        String base64 = (String) a.evaluate("""
+                async () => {
+                  const blob = await (await fetch(window.__download)).blob();
+                  const bytes = new Uint8Array(await blob.arrayBuffer());
+                  let s = '';
+                  for (const b of bytes) s += String.fromCharCode(b);
+                  return btoa(s);
+                }""");
+        var png = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(java.util.Base64.getDecoder().decode(base64)));
+        var center = new java.awt.Color(png.getRGB(png.getWidth() / 2, png.getHeight() / 2));
+        assertEquals(List.of(0x3b, 0x82, 0xf6), List.of(center.getRed(), center.getGreen(), center.getBlue()));
+    }
+
+    @Test
+    void 그림판_겹치는_순서_바꾸기() throws Exception {
+        Page page = open(createDoc("DRAW"));
+        page.locator("[data-tool=rect]").click();
+        dragOnCanvas(page, 200, 150, 320, 240);
+        page.locator("[data-tool=ellipse]").click();
+        dragOnCanvas(page, 260, 190, 380, 280);
+        assertEquals(List.of("rect", "ellipse"), shapeTags(page));
+
+        // 사각형을 골라(왼쪽 테두리) 맨 앞으로
+        page.locator("[data-tool=select]").click();
+        var box = page.locator("#canvas").boundingBox();
+        page.mouse().click(box.x + 200, box.y + 170);
+        assertThat(page.locator("#to-front")).isEnabled();
+        page.keyboard().press("Control+Shift+BracketRight");
+        assertEquals(List.of("ellipse", "rect"), shapeTags(page));
+
+        // 한 칸 뒤로, 실행 취소, 버튼으로 맨 뒤로
+        page.keyboard().press("Control+BracketLeft");
+        assertEquals(List.of("rect", "ellipse"), shapeTags(page));
+        page.keyboard().press("Control+z");
+        assertEquals(List.of("ellipse", "rect"), shapeTags(page));
+        page.locator("#to-back").click();
+        assertEquals(List.of("rect", "ellipse"), shapeTags(page));
+
+        // 아무것도 고르지 않으면 버튼이 꺼진다
+        page.keyboard().press("Escape");
+        assertThat(page.locator("#to-front")).isDisabled();
+    }
+
+    @Test
+    void 그림판_펜_필압() throws Exception {
+        Page page = open(createDoc("DRAW"));
+        page.locator("#draw-toolbar [data-tool=pen]").click();
+        var box = page.locator("#canvas").boundingBox();
+        // 스타일러스 입력은 브라우저 개발자 도구 프로토콜로 보낸다 (누르는 세기 force: 약 → 강 → 약)
+        var cdp = page.context().newCDPSession(page);
+        java.util.function.BiConsumer<String, double[]> pen = (type, p) -> {
+            var args = new com.google.gson.JsonObject();
+            args.addProperty("type", type);
+            args.addProperty("x", box.x + p[0]);
+            args.addProperty("y", box.y + p[1]);
+            args.addProperty("button", "left");
+            args.addProperty("buttons", type.equals("mouseReleased") ? 0 : 1);
+            args.addProperty("clickCount", 1);
+            args.addProperty("pointerType", "pen");
+            args.addProperty("force", p[2]);
+            cdp.send("Input.dispatchMouseEvent", args);
+        };
+        pen.accept("mousePressed", new double[]{100, 150, 0.1});
+        for (int i = 1; i < 30; i++) {
+            pen.accept("mouseMoved", new double[]{100 + i * 10, 150 + Math.sin(i / 3.0) * 30, 0.05 + 0.95 * Math.sin(i / 30.0 * Math.PI)});
+        }
+        pen.accept("mouseReleased", new double[]{400, 150, 0.1});
+
+        // 필압 선은 조각마다 굵기가 다르다
+        Locator stroke = page.locator("#shapes > g").first().locator("> g > path");
+        assertThat(stroke.first()).isAttached();
+        @SuppressWarnings("unchecked")
+        List<Number> widths = (List<Number>) page.evaluate(
+                "[...document.querySelectorAll('#shapes > g > g > path')].map(p => Number(p.getAttribute('stroke-width')))");
+        double min = widths.stream().mapToDouble(Number::doubleValue).min().orElseThrow();
+        double max = widths.stream().mapToDouble(Number::doubleValue).max().orElseThrow();
+        assertEquals(true, max > min * 2, "굵기 " + widths);
+
+        // 마우스로 그린 선은 굵기가 일정한 path 하나
+        dragOnCanvas(page, 100, 300, 400, 320);
+        assertEquals(List.of("g", "path"), shapeTags(page));
+    }
 }
