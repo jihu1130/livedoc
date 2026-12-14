@@ -12,6 +12,7 @@ const SECTIONS = [
       <tr><td>직선 <kbd>L</kbd> · 사각형 <kbd>R</kbd> · 원 <kbd>O</kbd></td><td>끌어서 그립니다. <kbd>Shift</kbd>를 누르고 끌면 반듯하게(45도, 정사각형, 정원).</td></tr>
       <tr><td>화살표 <kbd>A</kbd></td><td>도형에서 다른 도형으로 끌면 둘이 이어집니다. 도형을 옮겨도 화살표가 따라와요.</td></tr>
       <tr><td>글상자 <kbd>T</kbd></td><td>누른 자리에 글을 쓰고 <kbd>Enter</kbd>. 줄을 바꾸려면 <kbd>Shift</kbd>+<kbd>Enter</kbd>. 있는 글은 두 번 눌러 고칩니다.</td></tr>
+      <tr><td>이미지</td><td>툴바 버튼, 붙여넣기(<kbd>Ctrl</kbd>+<kbd>V</kbd>), 끌어다 놓기로 넣습니다. 모서리를 끌면 비율을 지키며 크기가 바뀌어요.</td></tr>
       <tr><td>지우개 <kbd>E</kbd></td><td>문지른 도형이 지워집니다.</td></tr>
     </table>`],
   ['style', '색·굵기 바꾸기', `

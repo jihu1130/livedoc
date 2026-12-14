@@ -59,6 +59,9 @@
       <button type="button" data-tool="ellipse" data-edit title="원 (O)">
         <svg viewBox="0 0 16 16"><ellipse cx="8" cy="8" rx="5.5" ry="4.5"/></svg></button>
       <button type="button" data-tool="text" data-edit title="글상자 (T)"><b>T</b></button>
+      <button type="button" id="insert-image" data-edit title="이미지 넣기 (붙여넣기·끌어다 놓기도 됨)">
+        <svg viewBox="0 0 16 16"><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="6" cy="6.5" r="1.2"/><path d="M2.5 12l3.5-3.5 2.5 2.5 2-2 3 3"/></svg></button>
+      <input type="file" id="image-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
       <button type="button" data-tool="eraser" data-edit title="지우개 (E)">
         <svg viewBox="0 0 16 16"><path d="M6 13.5h7.5M2.8 9.7l6-6a1.4 1.4 0 0 1 2 0l2.5 2.5a1.4 1.4 0 0 1 0 2L8 13.5H5.6z"/></svg></button>
       <span class="sep"></span>

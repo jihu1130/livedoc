@@ -3,6 +3,7 @@
 // Yjs 데이터
 // - shapes (Y.Map): 도형 id → { type, x, y, w, h, points, stroke, width, fill, text, size }
 //   type: pen(자유 곡선, points) | line(points 두 개) | rect | ellipse (x, y, w, h) | text (x, y, text, size)
+//         | image (x, y, w, h, src: 서버에 올린 이미지 주소 /api/images/{id})
 // - order  (Y.Array): 도형 id 순서 (뒤에 있을수록 위에 그림)
 // - title  (Y.Text): 제목
 // 도형 하나를 통째로 저장하므로 서로 다른 도형을 동시에 고쳐도 충돌하지 않는다.
@@ -107,11 +108,12 @@ const TEXT_FONT = '"Noto Sans KR", "Malgun Gothic", sans-serif';
 // { type: 'arrow', points: [[x1, y1], [x2, y2]], from, to, head, stroke, width }
 // from·to: 붙은 도형 id (없으면 points의 그 끝 좌표를 그대로 씀). 붙은 끝은 그릴 때마다 도형 테두리로 계산하므로
 // 도형을 옮기면 따라온다. head: 'end'(기본) | 'both' | 'none'(연결선)
-const ATTACHABLE = new Set(['rect', 'ellipse', 'text', 'pen', 'line']);
+const ATTACHABLE = new Set(['rect', 'ellipse', 'text', 'pen', 'line', 'image']);
+const BOXY = new Set(['rect', 'ellipse', 'image']); // x, y, w, h로 그리는 도형
 
 /** 도형의 경계 상자 { x, y, w, h } (그림 좌표). 글상자는 그려진 크기, 없으면 글자 수로 어림 */
 const boundsOf = (s, id) => {
-  if (s.type === 'rect' || s.type === 'ellipse') return { x: s.x, y: s.y, w: s.w, h: s.h };
+  if (BOXY.has(s.type)) return { x: s.x, y: s.y, w: s.w, h: s.h };
   if (s.type === 'text') {
     const el = id && nodes.get(id)?.g.firstChild;
     if (el?.isConnected) {
@@ -214,6 +216,8 @@ const drawShape = (s, lookup = shapeLookup) => {
       return svgEl('rect', { ...common, x: s.x, y: s.y, width: s.w, height: s.h, rx: 2, fill: s.fill || 'none' });
     case 'ellipse':
       return svgEl('ellipse', { ...common, cx: s.x + s.w / 2, cy: s.y + s.h / 2, rx: s.w / 2, ry: s.h / 2, fill: s.fill || 'none' });
+    case 'image':
+      return svgEl('image', { href: s.src, x: s.x, y: s.y, width: s.w, height: s.h, preserveAspectRatio: 'none' });
     case 'text': {
       const size = s.size || 20;
       const t = svgEl('text', { x: s.x, y: s.y, fill: s.stroke, 'font-size': size, 'font-family': TEXT_FONT, 'dominant-baseline': 'hanging' });
@@ -239,7 +243,7 @@ const buildShapeNode = (id, s, lookup = shapeLookup) => {
     g.append(svgEl('path', {
       d: `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`, stroke: 'transparent', fill: 'none', 'stroke-width': Math.max((s.width || 1) + 8, 12),
     }));
-  } else if (s.type !== 'text') {
+  } else if (s.type !== 'text' && s.type !== 'image') {
     const hit = visible.cloneNode(true);
     hit.setAttribute('stroke', 'transparent');
     hit.setAttribute('stroke-width', Math.max((s.width || 1) + 8, 12));
@@ -384,7 +388,7 @@ const scaleShape = (s, ax, ay, sx, sy) => {
   const fx = (x) => round(ax + (x - ax) * sx);
   const fy = (y) => round(ay + (y - ay) * sy);
   if (s.points) m.points = s.points.map(([x, y]) => [fx(x), fy(y)]);
-  if (s.type === 'rect' || s.type === 'ellipse') {
+  if (BOXY.has(s.type)) {
     const x1 = fx(s.x);
     const x2 = fx(s.x + s.w);
     const y1 = fy(s.y);
@@ -465,7 +469,7 @@ const applyStyle = (patch) => {
   edit(() => {
     for (const id of selected) {
       const s = shapes.get(id);
-      if (!s) continue;
+      if (!s || s.type === 'image') continue; // 이미지에는 색·굵기가 없다
       const next = { ...s, ...patch };
       // 펜·직선·글상자에는 채우기가 없다
       if ('fill' in patch && !['rect', 'ellipse'].includes(s.type)) delete next.fill;
@@ -605,7 +609,7 @@ const attachableAt = (clientX, clientY) => {
   const ids = orderedIds();
   for (let i = ids.length - 1; i >= 0; i--) {
     const s = shapes.get(ids[i]);
-    if (!['rect', 'ellipse', 'text'].includes(s.type)) continue;
+    if (!['rect', 'ellipse', 'text', 'image'].includes(s.type)) continue;
     const b = boundsOf(s, ids[i]);
     if (!b) continue;
     const inside = s.type === 'ellipse'
@@ -747,7 +751,7 @@ canvas.addEventListener('pointermove', (e) => {
     let sx = g.w0 ? (p.x - g.ax) / g.w0 : 1;
     let sy = g.h0 ? (p.y - g.ay) / g.h0 : 1;
     // Shift, 또는 글상자·여러 개를 고른 경우는 비율 유지
-    const keepRatio = e.shiftKey || g.ids.length > 1 || g.ids.some((id) => shapes.get(id)?.type === 'text');
+    const keepRatio = e.shiftKey || g.ids.length > 1 || g.ids.some((id) => ['text', 'image'].includes(shapes.get(id)?.type));
     if (keepRatio) {
       const k = Math.max(Math.abs(sx), Math.abs(sy));
       sx = Math.sign(sx || 1) * k;
@@ -1072,6 +1076,12 @@ document.addEventListener('cut', (e) => {
 });
 document.addEventListener('paste', (e) => {
   if (typing(document.activeElement) || !role.canEdit()) return;
+  const files = imageFiles(e.clipboardData);
+  if (files.length) {
+    e.preventDefault();
+    insertImages(files, viewCenter());
+    return;
+  }
   const text = e.clipboardData.getData('text/plain');
   if (!text.startsWith(CLIP_PREFIX)) return;
   e.preventDefault();
@@ -1086,6 +1096,73 @@ document.addEventListener('paste', (e) => {
   if (text !== lastClip) { lastClip = text; pasteCount = 0; }
   pasteCount += 1;
   pasteItems(items.filter((it) => it && typeof it.id === 'string' && it.s && typeof it.s.type === 'string'), pasteCount * 20);
+});
+
+// ---------- 이미지 넣기 (툴바 버튼, 붙여넣기, 끌어다 놓기) ----------
+// 파일은 서버에 올리고(문서와 같은 이미지 저장소) 그림에는 주소만 넣는다
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGE_SIDE = 480; // 처음 넣을 때 긴 쪽 최대 길이 (화면 픽셀)
+const imageFiles = (dt) => [...(dt?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+const viewCenter = () => {
+  const r = canvas.getBoundingClientRect();
+  return toWorld(r.left + r.width / 2, r.top + r.height / 2);
+};
+const naturalSize = (url) => new Promise((resolve) => {
+  const img = new Image();
+  img.onload = () => resolve({ w: img.naturalWidth || 200, h: img.naturalHeight || 150 });
+  img.onerror = () => resolve({ w: 200, h: 150 });
+  img.src = url;
+});
+const uploadImage = async (file) => {
+  if (file.size > MAX_IMAGE_BYTES) throw new Error('이미지는 5MB까지 넣을 수 있습니다.');
+  const res = await fetch(`/api/docs/${roomId}/images`, {
+    method: 'POST',
+    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error ?? '이미지를 올리지 못했습니다.');
+  return body.url;
+};
+/** 이미지들을 at(그림 좌표) 가운데에 넣고 고른다. 여러 장이면 조금씩 비켜서 */
+const insertImages = async (files, at) => {
+  if (!role.canEdit() || !files.length) return;
+  commitText();
+  toast(files.length > 1 ? `이미지 ${files.length}장을 올리는 중...` : '이미지를 올리는 중...');
+  const ids = [];
+  for (const [i, file] of files.entries()) {
+    try {
+      const src = await uploadImage(file);
+      const nat = await naturalSize(src);
+      // 지금 확대 비율에서 화면에 MAX_IMAGE_SIDE 픽셀 이하로 보이게
+      const k = Math.min(1, MAX_IMAGE_SIDE / Math.max(nat.w, nat.h)) / view.k;
+      const w = round(nat.w * k);
+      const h = round(nat.h * k);
+      if (!role.canEdit()) return;
+      ids.push(addShape({ type: 'image', src, x: round(at.x - w / 2 + i * 20), y: round(at.y - h / 2 + i * 20), w, h }));
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+  if (ids.length) { setTool('select'); select(ids); }
+};
+const imageInput = document.getElementById('image-file');
+document.getElementById('insert-image').addEventListener('click', () => { if (role.canEdit()) imageInput.click(); });
+imageInput.addEventListener('change', () => {
+  const files = imageFiles(imageInput);
+  imageInput.value = '';
+  insertImages(files, viewCenter());
+});
+wrap.addEventListener('dragover', (e) => {
+  if (!role.canEdit() || ![...(e.dataTransfer?.types ?? [])].includes('Files')) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+});
+wrap.addEventListener('drop', (e) => {
+  const files = imageFiles(e.dataTransfer);
+  if (!files.length) return;
+  e.preventDefault();
+  insertImages(files, toWorld(e.clientX, e.clientY));
 });
 
 // ---------- 권한 ----------
@@ -1192,6 +1269,26 @@ setupVersions({
 
 // ---------- 내보내기 ----------
 const exportTitle = () => ytitle.toString().trim() || '제목 없는 그림';
+/** 내보낼 SVG 안 이미지 주소를 data: URL로 바꾼다 (PNG 변환·SVG 파일 단독으로도 보이게) */
+const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
+  const r = new FileReader();
+  r.onload = () => resolve(r.result);
+  r.onerror = reject;
+  r.readAsDataURL(blob);
+});
+const inlineImages = async (svg) => {
+  const cache = new Map();
+  await Promise.all([...svg.querySelectorAll('image')].map(async (el) => {
+    const src = el.getAttribute('href');
+    if (!src || src.startsWith('data:')) return;
+    if (!cache.has(src)) {
+      cache.set(src, fetch(src).then((r) => (r.ok ? r.blob() : Promise.reject())).then(blobToDataUrl).catch(() => null));
+    }
+    const data = await cache.get(src);
+    if (data) el.setAttribute('href', data); else el.remove();
+  }));
+  return svg;
+};
 const svgText = (svg) => `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(svg)}`;
 setupExportMenu([
   {
@@ -1199,6 +1296,7 @@ setupExportMenu([
     hint: '흰 배경, 2배 해상도',
     run: async () => {
       const { svg, width, height } = buildSvg(shapeList(shapes, order));
+      await inlineImages(svg);
       const img = new Image();
       const url = URL.createObjectURL(new Blob([svgText(svg)], { type: 'image/svg+xml' }));
       try {
@@ -1220,6 +1318,7 @@ setupExportMenu([
     hint: '확대해도 깨지지 않는 벡터 그림',
     run: async () => {
       const { svg } = buildSvg(shapeList(shapes, order), { background: null });
+      await inlineImages(svg);
       downloadBlob(new Blob([svgText(svg)], { type: 'image/svg+xml' }), fileNameOf(exportTitle(), 'svg'));
     },
   },
