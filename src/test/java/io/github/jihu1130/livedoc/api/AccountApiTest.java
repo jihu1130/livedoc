@@ -56,6 +56,26 @@ class AccountApiTest {
     }
 
     @Test
+    void 대소문자만_다른_아이디로는_가입할_수_없다() {
+        String name = browser().signup(); // 소문자 u + 16진수
+        TestBrowser.Response res = browser().post("/api/auth/signup",
+                "{\"username\":\"" + name.toUpperCase() + "\",\"password\":\"" + PASSWORD + "\"}");
+        assertEquals(400, res.status());
+        assertTrue(res.field("error").contains("이미 사용 중"), res.body());
+    }
+
+    @Test
+    void 문서는_한_IP에서_정해진_수까지만_만들_수_있다() {
+        io.github.jihu1130.livedoc.doc.service.DocCreateLimit limit =
+                new io.github.jihu1130.livedoc.doc.service.DocCreateLimit(3);
+        for (int i = 0; i < 3; i++) limit.acquire("10.0.0.1");
+        io.github.jihu1130.livedoc.doc.service.DocAccessService.AccessException e = org.junit.jupiter.api.Assertions.assertThrows(
+                io.github.jihu1130.livedoc.doc.service.DocAccessService.AccessException.class, () -> limit.acquire("10.0.0.1"));
+        assertEquals(429, e.getStatus());
+        limit.acquire("10.0.0.2"); // 다른 IP는 따로 센다
+    }
+
+    @Test
     void 비밀번호를_바꾸면_다른_로그인은_끝나고_이_창은_그대로다() {
         TestBrowser here = browser();
         String name = here.signup();

@@ -262,6 +262,42 @@ class RelayTest {
         assertEquals(403, new TestBrowser(port).get("/api/docs/" + room + "/history").status());
     }
 
+    @Test
+    void 비밀번호를_바꾸면_다른_로그인에서_연_문서_창은_끊기고_이_창은_남는다() throws Exception {
+        TestBrowser here = new TestBrowser(port);
+        String name = here.signup();
+        String room = here.createDoc("DOC");
+        TestBrowser elsewhere = new TestBrowser(port);
+        elsewhere.post("/api/auth/login", "{\"username\":\"" + name + "\",\"password\":\"password123\"}");
+
+        Client mine = connectSynced(here, room);
+        Client theirs = connectSynced(elsewhere, room);
+        assertEquals(204, here.put("/api/auth/password",
+                "{\"current\":\"password123\",\"next\":\"newpass456\"}").status());
+
+        assertEquals(1012, theirs.closed.get(5, TimeUnit.SECONDS)); // 다시 접속하라는 종료
+        Thread.sleep(300);
+        assertTrue(!mine.closed.isDone(), "이 창은 끊기면 안 됩니다");
+    }
+
+    @Test
+    void 탈퇴하면_다른_사람_문서에_열어_둔_창이_끊기고_다시_접속하면_권한이_없다() throws Exception {
+        TestBrowser bob = new TestBrowser(port);
+        bob.signup();
+        String room = bob.createDoc("DOC");
+        bob.put("/api/docs/" + room + "/sharing/link", "{\"linkAccess\":\"NONE\"}");
+        TestBrowser alice = new TestBrowser(port);
+        String aliceName = alice.signup();
+        bob.put("/api/docs/" + room + "/sharing/members", "{\"username\":\"" + aliceName + "\",\"role\":\"EDITOR\"}");
+
+        Client aliceWindow = connectSynced(alice, room);
+        assertEquals(204, alice.send("DELETE", "/api/auth/me", "{\"password\":\"password123\"}").status());
+        assertEquals(1012, aliceWindow.closed.get(5, TimeUnit.SECONDS));
+
+        // 같은 브라우저로 다시 접속하면 (로그아웃 상태) 권한 없음
+        assertEquals(4403, connect(alice, room).closed.get(5, TimeUnit.SECONDS));
+    }
+
     static int count(String s, String part) {
         int n = 0;
         for (int i = s.indexOf(part); i >= 0; i = s.indexOf(part, i + 1)) n++;
