@@ -20,6 +20,8 @@ public class UserService {
 
     private final UserRepository repository;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+    /** 없는 아이디로 로그인할 때 비교할 해시 (아무 비밀번호와도 맞지 않음) */
+    private final String DUMMY_HASH = encoder.encode("livedoc-no-such-user-" + java.util.UUID.randomUUID());
 
     public UserService(UserRepository repository) {
         this.repository = repository;
@@ -39,17 +41,21 @@ public class UserService {
         if (nickname.length() > NICKNAME_MAX) {
             throw new AuthException("별명은 20자 이하로 입력하세요.");
         }
-        if (repository.existsByUsername(username)) {
+        // 대소문자만 다른 아이디(Alice / alice)는 같은 아이디로 본다 (다른 사람인 척하기 어렵게)
+        if (repository.existsByUsernameIgnoreCase(username)) {
             throw new AuthException("이미 사용 중인 아이디입니다.");
         }
         if (nickname.isEmpty()) nickname = username;
-        return repository.save(new User(username, nickname, encoder.encode(password)));
+        return repository.saveAndFlush(new User(username, nickname, encoder.encode(password)));
     }
 
     @Transactional(readOnly = true)
     public User login(String username, String password) {
-        return repository.findByUsername(username == null ? "" : username.trim())
-                .filter(u -> password != null && encoder.matches(password, u.getPasswordHash()))
+        Optional<User> user = repository.findByUsername(username == null ? "" : username.trim());
+        // 없는 아이디도 같은 시간이 걸리도록 비교한다 (응답 시간으로 가입된 아이디를 알아내지 못하게)
+        String hash = user.map(User::getPasswordHash).orElse(DUMMY_HASH);
+        boolean ok = encoder.matches(password == null ? "" : password, hash);
+        return user.filter(u -> ok && password != null)
                 .orElseThrow(() -> new AuthException("아이디 또는 비밀번호가 틀렸습니다."));
     }
 

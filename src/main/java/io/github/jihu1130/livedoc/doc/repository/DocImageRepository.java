@@ -15,4 +15,6 @@ public interface DocImageRepository extends JpaRepository<DocImage, String> {
     /** before보다 먼저 올린 이미지 id (내용 data는 빼고) */
     @Query("select x.id from DocImage x where x.createdAt < :before")
     java.util.List<String> findIdsCreatedBefore(@Param("before") java.time.LocalDateTime before);
+
+    long countByRoomId(String roomId);
 }

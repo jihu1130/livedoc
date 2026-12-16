@@ -14,3 +14,7 @@ spring:
     hibernate:
       ddl-auto: create-drop
     open-in-view: false
+# 테스트는 한 IP(127.0.0.1)에서 문서를 많이 만든다
+livedoc:
+  docs:
+    max-creates-per-ip: 100000

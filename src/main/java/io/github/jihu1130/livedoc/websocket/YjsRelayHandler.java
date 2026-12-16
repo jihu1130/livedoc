@@ -282,6 +282,33 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
         }
     }
 
+    /**
+     * 이 회원의 실시간 연결을 끊는다 (비밀번호 변경·탈퇴). keepHttpSessionId 로그인 세션에서 연 창은 남긴다.
+     * 연결은 로그인 정보를 접속할 때 한 번만 읽으므로, 끊어야 다시 접속하며 지금 로그인 상태로 권한을 다시 받는다.
+     */
+    public void closeUserConnections(Long userId, String keepHttpSessionId) {
+        if (userId == null) return;
+        List<WebSocketSession> targets = new java.util.ArrayList<>();
+        for (Room room : rooms.values()) {
+            synchronized (room) {
+                for (WebSocketSession s : room.sessions) {
+                    Object httpId = s.getAttributes().get(org.springframework.web.socket.server.support
+                            .HttpSessionHandshakeInterceptor.HTTP_SESSION_ID_ATTR_NAME);
+                    if (userId.equals(userIdOf(s)) && (keepHttpSessionId == null || !keepHttpSessionId.equals(httpId))) {
+                        targets.add(s);
+                    }
+                }
+            }
+        }
+        for (WebSocketSession s : targets) {
+            try {
+                s.close(CloseStatus.SERVICE_RESTARTED); // 브라우저는 다시 접속한다
+            } catch (IOException ignored) {
+                // 이미 끊긴 연결
+            }
+        }
+    }
+
     private static boolean canEdit(WebSocketSession session) {
         DocRole role = (DocRole) session.getAttributes().get(ROLE_ATTR);
         return role != null && role.canEdit();

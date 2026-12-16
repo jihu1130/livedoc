@@ -15,6 +15,8 @@ import java.util.UUID;
 public class ImageService {
 
     public static final int MAX_BYTES = 5 * 1024 * 1024;
+    /** 문서마다 저장할 수 있는 이미지 수 (반복 요청으로 저장 공간을 채우지 못하게) */
+    static final int MAX_PER_DOC = 500;
     /** 허용 형식 (SVG는 스크립트를 담을 수 있어 제외) */
     private static final Map<String, String> TYPES = Map.of(
             "image/png", "png", "image/jpeg", "jpeg", "image/gif", "gif", "image/webp", "webp");
@@ -37,6 +39,7 @@ public class ImageService {
             throw new AccessException(400, "PNG, JPG, GIF, WEBP 이미지만 넣을 수 있습니다.");
         }
         if (data.length > MAX_BYTES) throw new AccessException(400, "이미지는 5MB까지 넣을 수 있습니다.");
+        checkRoomLimit(roomId);
         String id = UUID.randomUUID().toString().replace("-", "");
         images.save(new DocImage(id, roomId, type, data));
         return id;
@@ -53,6 +56,7 @@ public class ImageService {
         if (!role.canEdit()) throw new AccessException(403, "보기 권한으로는 이미지를 넣을 수 없습니다.");
         DocImage source = get(sourceId, userId);
         if (source.getRoomId().equals(roomId)) return sourceId;
+        checkRoomLimit(roomId);
         String id = UUID.randomUUID().toString().replace("-", "");
         images.save(new DocImage(id, roomId, source.getContentType(), source.getData()));
         return id;
@@ -65,6 +69,12 @@ public class ImageService {
             throw new AccessException(403, "이 문서를 열 권한이 없습니다.");
         }
         return image;
+    }
+
+    private void checkRoomLimit(String roomId) {
+        if (images.countByRoomId(roomId) >= MAX_PER_DOC) {
+            throw new AccessException(400, "한 문서에는 이미지를 " + MAX_PER_DOC + "개까지 넣을 수 있습니다.");
+        }
     }
 
     /** 내용의 앞부분이 실제로 그 형식인지 확인 (확장자·헤더만 믿지 않음) */

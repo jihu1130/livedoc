@@ -83,7 +83,9 @@ public class AuthController {
         Long userId = requireLogin(http);
         checkPassword(userId, req.current(), http);
         userService.changePassword(userId, req.current(), req.next());
-        endOtherSessions(userId, http.getSession(false).getId());
+        String keep = http.getSession(false).getId();
+        endOtherSessions(userId, keep);
+        relay.closeUserConnections(userId, keep); // 끝낸 로그인에서 열어 둔 문서 창도 끊는다
         return ResponseEntity.noContent().build();
     }
 
@@ -96,6 +98,8 @@ public class AuthController {
         endOtherSessions(userId, null);
         HttpSession session = http.getSession(false);
         if (session != null) session.invalidate();
+        // 다른 사람 문서에 열어 둔 창도 끊는다 (다시 접속하면 손님 권한으로 계산된다)
+        relay.closeUserConnections(userId, null);
         return ResponseEntity.noContent().build();
     }
 
@@ -152,6 +156,12 @@ public class AuthController {
     @ExceptionHandler(AuthException.class)
     public ResponseEntity<Map<String, String>> handleAuthError(AuthException e) {
         return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+    }
+
+    /** 같은 아이디로 동시에 가입해 DB의 중복 금지에 걸린 경우 */
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    public ResponseEntity<Map<String, String>> handleDuplicate() {
+        return ResponseEntity.badRequest().body(Map.of("error", "이미 사용 중인 아이디입니다."));
     }
 
     @ExceptionHandler(TooManyAttemptsException.class)

@@ -28,6 +28,9 @@ public interface DocVersionRepository extends JpaRepository<DocVersion, Long> {
     @Query("select v.id from DocVersion v where v.roomId = :roomId and v.auto = true order by v.id desc")
     List<Long> findAutoIds(@Param("roomId") String roomId);
 
+    /** 직접 저장한 버전 수 */
+    long countByRoomIdAndAutoFalse(String roomId);
+
     @Modifying
     @Query("delete from DocVersion v where v.roomId = :roomId")
     int deleteAllInRoom(@Param("roomId") String roomId);

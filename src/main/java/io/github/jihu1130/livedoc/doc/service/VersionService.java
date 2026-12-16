@@ -25,6 +25,8 @@ public class VersionService {
     /** 문서마다 남길 자동 저장 수 (직접 저장한 버전은 지우지 않음) */
     private static final int MAX_AUTO = 50;
     private static final int LIST_LIMIT = 200;
+    /** 문서마다 직접 저장할 수 있는 버전 수 */
+    static final int MAX_MANUAL = 100;
 
     private final DocVersionRepository versions;
     private final DocAccessService access;
@@ -47,6 +49,10 @@ public class VersionService {
         if (auto && versions.findLatestCreatedAt(roomId)
                 .filter(t -> t.isAfter(LocalDateTime.now().minus(AUTO_INTERVAL))).isPresent()) {
             return null;
+        }
+        // 직접 저장은 지워지지 않으므로 수를 제한한다 (반복 요청으로 저장 공간을 채우지 못하게)
+        if (!auto && versions.countByRoomIdAndAutoFalse(roomId) >= MAX_MANUAL) {
+            throw new AccessException(400, "직접 저장한 버전이 " + MAX_MANUAL + "개를 넘어 더 저장할 수 없습니다.");
         }
         String author = userId == null
                 ? clip(guestName, 30)

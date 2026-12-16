@@ -29,10 +29,13 @@ public class DocApiController {
     private final DocLibraryService library;
     private final YjsRelayHandler relay;
     private final io.github.jihu1130.livedoc.doc.service.EditHistoryService history;
+    private final io.github.jihu1130.livedoc.doc.service.DocCreateLimit createLimit;
 
     public DocApiController(DocService docService, DocAccessService accessService, DocLibraryService library,
-                            YjsRelayHandler relay, io.github.jihu1130.livedoc.doc.service.EditHistoryService history) {
+                            YjsRelayHandler relay, io.github.jihu1130.livedoc.doc.service.EditHistoryService history,
+                            io.github.jihu1130.livedoc.doc.service.DocCreateLimit createLimit) {
         this.history = history;
+        this.createLimit = createLimit;
         this.docService = docService;
         this.accessService = accessService;
         this.library = library;
@@ -46,6 +49,7 @@ public class DocApiController {
     public ResponseEntity<Map<String, String>> create(@RequestBody(required = false) CreateRequest req,
                                                       HttpServletRequest http) {
         Long ownerId = AuthController.currentUserId(http);
+        createLimit.acquire(http.getRemoteAddr());
         String roomId = docService.create(ownerId, req == null ? null : req.type());
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("roomId", roomId));
     }

@@ -58,11 +58,15 @@ public class LoginThrottle {
     }
 
     private void record(String k, long now) {
-        Deque<Long> q = failures.computeIfAbsent(k, x -> new ArrayDeque<>());
-        synchronized (q) {
-            q.addLast(now);
-            prune(q, now);
-        }
+        // compute 안에서 더한다: cleanup이 같은 칸을 지우는 순간과 겹쳐 지워진 목록에 기록되는 일이 없게
+        failures.compute(k, (x, q) -> {
+            if (q == null) q = new ArrayDeque<>();
+            synchronized (q) {
+                q.addLast(now);
+                prune(q, now);
+            }
+            return q;
+        });
     }
 
     /** 막혀 있으면 남은 시간(ms), 아니면 0 */
@@ -84,12 +88,14 @@ public class LoginThrottle {
     @Scheduled(fixedDelay = 10 * 60_000)
     public void cleanup() {
         long now = System.currentTimeMillis();
-        failures.entrySet().removeIf(e -> {
-            synchronized (e.getValue()) {
-                prune(e.getValue(), now);
-                return e.getValue().isEmpty();
-            }
-        });
+        for (String k : failures.keySet()) {
+            failures.computeIfPresent(k, (x, q) -> {
+                synchronized (q) {
+                    prune(q, now);
+                    return q.isEmpty() ? null : q;
+                }
+            });
+        }
     }
 
     /** 너무 많이 틀림 (HTTP 429) */
