@@ -18,6 +18,15 @@ class Room {
     /** 문서의 수정 시각을 마지막으로 DB에 기록한 때 (자주 쓰지 않도록) */
     long updatedSavedAt;
 
+    /** 이 방(문서)에 저장된 기록 수. -1이면 아직 모름(다음 변경 때 DB에서 센다) */
+    long updateCount = -1;
+
+    /**
+     * 방 목록(rooms)에서 빠진 방. 마지막 사람이 나갔거나 문서가 삭제된 경우.
+     * 이 방을 막 받아 든 새 접속자는 여기에 들어가지 말고 방을 다시 구해야 한다
+     */
+    boolean closed;
+
     Room(String id) {
         this.id = id;
     }

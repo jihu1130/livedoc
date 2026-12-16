@@ -13,10 +13,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** 문서 이미지 올리기·보기 */
 @RestController
 public class ImageController {
+
+    private static final Pattern IMAGE_URL = Pattern.compile("^/api/images/([0-9a-f]{32})$");
 
     private final ImageService imageService;
 
@@ -44,7 +48,7 @@ public class ImageController {
     @PostMapping("/api/docs/{roomId:[A-Za-z0-9_-]{1,64}}/images/copy")
     public Map<String, String> copy(@PathVariable String roomId, @RequestBody Map<String, String> body, HttpServletRequest http) {
         String url = body == null ? null : body.get("url");
-        java.util.regex.Matcher m = url == null ? null : java.util.regex.Pattern.compile("^/api/images/([0-9a-f]{32})$").matcher(url);
+        Matcher m = url == null ? null : IMAGE_URL.matcher(url);
         if (m == null || !m.matches()) throw new AccessException(400, "이미지 주소가 올바르지 않습니다.");
         String id = imageService.copyTo(roomId, m.group(1), AuthController.currentUserId(http));
         return Map.of("url", "/api/images/" + id);

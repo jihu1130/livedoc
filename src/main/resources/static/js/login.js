@@ -1,9 +1,9 @@
 // 로그인 / 회원가입 화면
+import { safeNext } from './auth.js';
 
 const params = new URLSearchParams(location.search);
 // 로그인 후 돌아갈 곳: 같은 사이트 안의 경로만 허용 (외부 주소로 보내는 것 방지)
-const nextRaw = params.get('next') || '/';
-const next = nextRaw.startsWith('/') && !nextRaw.startsWith('//') ? nextRaw : '/';
+const next = safeNext(params.get('next'));
 
 const form = document.getElementById('auth-form');
 const username = document.getElementById('username');

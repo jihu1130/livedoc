@@ -16,6 +16,18 @@ export const logout = async () => {
   location.reload();
 };
 
+/**
+ * 로그인 후 돌아갈 주소(next)를 같은 사이트 안의 경로로만 허용한다. 아니면 '/'.
+ * 브라우저는 "/\evil.com"의 \를 /로 바꾸고, 탭·줄바꿈은 지운 뒤 해석해서
+ * "//evil.com"(다른 사이트)이 될 수 있으므로 \와 공백·제어 문자는 모두 거절한다.
+ */
+export const safeNext = (raw) => {
+  if (typeof raw !== 'string' || !raw.startsWith('/')) return '/';
+  if (/[\\\u0000- \u007f]/.test(raw)) return '/';
+  if (raw.startsWith('//')) return '/';
+  return raw;
+};
+
 /** 로그인 후 지금 페이지로 돌아오는 로그인 화면 주소 */
 export const loginUrl = () => `/login.html?next=${encodeURIComponent(location.pathname + location.search)}`;
 

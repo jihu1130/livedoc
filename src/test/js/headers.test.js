@@ -14,6 +14,9 @@ export const tests = [
     same(normalizeSetup({ pageNumber: 'top', header: 'x'.repeat(200) }).pageNumber, 'none');
     same(normalizeSetup({ header: 'x'.repeat(200) }).header.length, 120);
   }],
+  ['설정 정리: 글자가 아닌 머리글은 예외 없이 빈 글자', () => {
+    same(normalizeSetup({ header: { toString: null }, footer: 42 }), { header: '', footer: '42', pageNumber: 'none', skipFirst: false });
+  }],
   ['쪽마다 보일 것, 첫 쪽 빼기', () => {
     const s = { header: '보고서', footer: '회사', pageNumber: 'right' };
     same(pageDecor(s, 0), { header: '보고서', footer: '회사', number: '1' });

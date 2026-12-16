@@ -7,7 +7,7 @@ import { Awareness } from 'y-protocols/awareness';
 import { openDocument, createRole, bindTitle, trackRecent, toast } from './common/shell.js';
 import { setupHistory } from './common/history.js';
 import { setupSearchText } from './common/search-text.js';
-import { setupPresence } from './common/presence.js';
+import { setupPresence, guardAwareness } from './common/presence.js';
 import { connect, SAME_ACCOUNT } from './common/sync.js';
 import { setupShare } from './common/share.js';
 import { registerPageBreak, setupPages } from './doc/pages.js';
@@ -20,6 +20,27 @@ import { copyImageToDoc, IMAGE_URL } from './common/image-copy.js';
 
 Quill.register('modules/cursors', QuillCursors);
 registerPageBreak(Quill);
+
+/** 이 서버의 이미지 주소면 경로(/api/images/...), 아니면 null. 붙여넣은 HTML은 전체 주소일 때가 많아 경로로 줄인다 */
+function localImagePath(src) {
+  if (typeof src !== 'string') return null;
+  try {
+    const u = new URL(src, location.origin);
+    return u.origin === location.origin && IMAGE_URL.test(u.pathname) ? u.pathname : null;
+  } catch {
+    return null;
+  }
+}
+// 이미지는 이 서버의 주소만 그린다: 다른 사람이 넣은 외부 주소를 문서를 연 모든 사람이 불러오지 않게 (IP 노출).
+// data:는 화면에만 (붙여넣을 때 서버에 올려 주소로 바꾼다)
+const BaseImage = Quill.import('formats/image');
+class SafeImage extends BaseImage {
+  static sanitize(url) {
+    return localImagePath(url) || (typeof url === 'string' && url.startsWith('data:image/') ? url : '//:0');
+  }
+}
+Quill.register(SafeImage, true);
+const Delta = Quill.import('delta');
 
 // 글꼴·글자 크기는 class 대신 style(font-family, font-size)로 저장 → 목록에 없는 값은 버려짐
 const FONTS = [
@@ -155,25 +176,55 @@ const imageTools = setupImageTools({ Quill, quill, canEdit: () => role.canEdit()
 // 파일은 서버에 올리고 문서에는 주소만 넣는다 (툴바 버튼, 붙여넣기, 끌어다 놓기)
 const imageInput = document.getElementById('image-file');
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-const uploadImage = async (file) => {
-  if (!role.canEdit()) return;
-  if (file.size > MAX_IMAGE_BYTES) return toast('이미지는 5MB까지 넣을 수 있습니다.');
-  const range = quill.getSelection(true);
+/** 지금 커서 자리를 Yjs 상대 위치로 (올리는 동안 다른 사람이 앞을 고쳐도 같은 자리를 가리킨다) */
+const markCursor = () => Y.createRelativePositionFromTypeIndex(ytext, quill.getSelection(true).index);
+const indexOfMark = (mark) => Y.createAbsolutePositionFromRelativePosition(mark, doc)?.index ?? quill.getLength() - 1;
+// 여러 장이면 하나씩 차례로 넣는다 (같은 자리 표시 앞에 차례로 들어가므로 순서가 유지된다)
+let uploadQueue = Promise.resolve();
+const uploadImage = (file, mark = markCursor()) => {
+  if (!role.canEdit()) return uploadQueue;
+  if (file.size > MAX_IMAGE_BYTES) { toast('이미지는 5MB까지 넣을 수 있습니다.'); return uploadQueue; }
   toast('이미지를 올리는 중...');
-  try {
-    const res = await fetch(`/api/docs/${roomId}/images`, {
-      method: 'POST',
-      headers: { 'Content-Type': file.type || 'application/octet-stream' },
-      body: file,
-    });
+  const upload = fetch(`/api/docs/${roomId}/images`, {
+    method: 'POST',
+    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
+  }).then(async (res) => {
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.error ?? '이미지를 올리지 못했습니다.');
-    quill.insertEmbed(range.index, 'image', body.url, 'user');
-    quill.setSelection(range.index + 1, 0, 'user');
-  } catch (err) {
-    toast(err.message);
-  }
+    return body.url;
+  });
+  uploadQueue = uploadQueue.then(() => upload).then((url) => {
+    if (!role.canEdit()) return;
+    const index = indexOfMark(mark);
+    quill.insertEmbed(index, 'image', url, 'user');
+    quill.setSelection(index + 1, 0, 'user');
+  }).catch((err) => toast(err.message));
+  return uploadQueue;
 };
+/** data: 주소 → 파일 (붙여넣은 HTML 속 이미지) */
+const dataUrlFile = async (url) => {
+  const blob = await (await fetch(url)).blob();
+  return new File([blob], 'pasted', { type: blob.type });
+};
+
+// 붙여넣은·끌어다 놓은 HTML의 이미지: 이 서버 주소는 경로로, data:는 빼 두었다가 서버에 올려서 넣고, 외부 주소는 버린다
+let pendingDataImages = [];
+quill.clipboard.addMatcher('IMG', (node, delta) => {
+  const src = node.getAttribute('src');
+  const local = localImagePath(src);
+  if (local) return new Delta().insert({ image: local }, delta.ops[0]?.attributes);
+  if (src?.startsWith('data:image/')) pendingDataImages.push(src);
+  return new Delta();
+});
+const uploadPendingDataImages = () => {
+  const list = pendingDataImages;
+  pendingDataImages = [];
+  if (!list.length || !role.canEdit()) return;
+  const mark = markCursor();
+  for (const url of list) dataUrlFile(url).then((f) => uploadImage(f, mark)).catch(() => toast('이미지를 넣지 못했습니다.'));
+};
+quill.root.addEventListener('drop', () => setTimeout(uploadPendingDataImages), false);
 imageInput.addEventListener('change', () => {
   const file = imageInput.files[0];
   imageInput.value = '';
@@ -182,11 +233,36 @@ imageInput.addEventListener('change', () => {
 const imageFiles = (dataTransfer) => [...(dataTransfer?.files ?? [])].filter((f) => f.type.startsWith('image/'));
 // capture: Quill이 이미지를 base64로 문서에 직접 넣기 전에 가로챈다
 quill.root.addEventListener('paste', (e) => {
+  if (!role.canEdit()) return;
   const files = imageFiles(e.clipboardData);
-  if (!files.length) return;
+  if (files.length) {
+    e.preventDefault();
+    e.stopPropagation();
+    const mark = markCursor();
+    files.forEach((f) => uploadImage(f, mark));
+    return;
+  }
+  const html = e.clipboardData?.getData('text/html');
+  if (!html || !/<img/i.test(html)) return; // 이미지 없는 붙여넣기는 Quill에 맡긴다
+  // 이미지가 든 HTML: 다른 문서의 이미지를 이 문서로 복사한 주소로 바꾼 뒤 한 번에 넣는다
+  // (넣은 뒤에 주소를 바꾸면 실행 취소가 두 단계로 나뉘어, 한 번 되돌리면 원래 문서 주소로 돌아간다)
   e.preventDefault();
   e.stopPropagation();
-  files.forEach(uploadImage);
+  const range = quill.getSelection(true);
+  if (range.length) quill.deleteText(range.index, range.length, 'user'); // 고른 글자는 바로 바꾼다
+  const mark = Y.createRelativePositionFromTypeIndex(ytext, range.index);
+  const pasted = quill.clipboard.convert({ html, text: e.clipboardData.getData('text/plain') });
+  const srcs = [...new Set(pasted.ops.map((op) => op.insert?.image).filter(Boolean))];
+  Promise.all(srcs.map(async (src) => [src, await copyImageToDoc(roomId, src)])).then((pairs) => {
+    if (!role.canEdit()) return;
+    const map = new Map(pairs);
+    const content = new Delta(pasted.ops.map((op) => (op.insert?.image ? { ...op, insert: { image: map.get(op.insert.image) } } : op)));
+    const index = indexOfMark(mark);
+    quill.updateContents(new Delta().retain(index).concat(content), 'user');
+    quill.setSelection(index + content.length(), 0, 'user');
+    quill.scrollSelectionIntoView?.();
+    uploadPendingDataImages();
+  });
 }, true);
 quill.root.addEventListener('drop', (e) => {
   const files = imageFiles(e.dataTransfer);
@@ -198,21 +274,11 @@ quill.root.addEventListener('drop', (e) => {
     const blot = Quill.find(pos.startContainer, true);
     if (blot) quill.setSelection(quill.getIndex(blot) + pos.startOffset, 0, 'user');
   }
-  files.forEach(uploadImage);
+  const mark = markCursor();
+  files.forEach((f) => uploadImage(f, mark));
 }, true);
 
-// 다른 문서에서 복사해 붙여넣은 이미지(<img src=".../api/images/...">)는 이 문서로 복사한 주소로 바꾼다.
-// 붙여넣은 HTML은 주소가 "http://이 서버/api/images/..."처럼 전체 주소일 때가 많아 경로로 줄인다.
-const Delta = Quill.import('delta');
-const localImagePath = (src) => {
-  if (typeof src !== 'string') return null;
-  try {
-    const u = new URL(src, location.origin);
-    return u.origin === location.origin && IMAGE_URL.test(u.pathname) ? u.pathname : null;
-  } catch {
-    return null;
-  }
-};
+// 끌어다 놓은 HTML처럼 위 붙여넣기를 거치지 않고 들어온 다른 문서의 이미지는 넣은 뒤에 이 문서로 복사한 주소로 바꾼다.
 /** 본문에서 image 값이 from인 것을 to로 바꾼다 (크기 등 다른 속성은 그대로) */
 const replaceImageSrc = (from, to) => {
   const change = new Delta();
@@ -266,6 +332,7 @@ setupShare(roomId, shareBtn, toast);
 const doc = new Y.Doc();
 const ytext = doc.getText('memo');
 const awareness = new Awareness(doc);
+guardAwareness(awareness); // 다른 사람의 이름·색 검사 (커서 연결보다 먼저)
 // Quill <-> Y.Text 양방향 연결(서식 포함) + 내 커서 위치를 awareness로 공유
 const binding = new QuillBinding(ytext, quill, awareness);
 const pageSetup = doc.getMap('pageSetup');
@@ -282,7 +349,9 @@ quill.on('text-change', (_d, _o, source) => {
     if (!line || line.length() <= 1) return; // 빈 마지막 줄
     const formats = line.formats();
     if (!Object.keys(formats).length) return;
+    // 내 커서가 마지막 줄에 있을 때만 (다른 줄을 고친 사람까지 함께 빈 줄을 넣어 빈 줄이 겹치지 않게)
     const sel = quill.getSelection();
+    if (!sel || quill.getLine(sel.index)[0] !== line) return;
     quill.insertText(len - 1, '\n', formats, 'user');
     if (sel) setTimeout(() => quill.setSelection(sel.index, sel.length, 'silent')); // 커서는 쓰던 자리에
     quill.formatLine(quill.getLength() - 1, 1, Object.fromEntries(Object.keys(formats).map((k) => [k, false])), 'user');
@@ -351,7 +420,7 @@ titleInput.addEventListener('keydown', (e) => {
 // ---------- 최근 문서 기록 ----------
 // 제목이 없으면 본문 첫 줄. 바뀌면 잠시 뒤 갱신
 const touchRecent = trackRecent(roomId,
-  () => ytitle.toString().trim() || quill.getText().split('\n')[0].trim().slice(0, 60));
+  () => ytitle.toString().trim() || quill.getText().split('\n')[0].trim().slice(0, 60), () => role.canEdit());
 quill.on('text-change', touchRecent);
 ytitle.observe(touchRecent);
 

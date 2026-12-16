@@ -43,7 +43,9 @@ export const setupImageInsert = ({
         const k = Math.min(1, MAX_IMAGE_SIDE / Math.max(nat.w, nat.h)) / zoom();
         const w = round(nat.w * k);
         const h = round(nat.h * k);
+        // 올리는 동안 권한이 바뀌었거나 지금 레이어가 잠기거나 숨겨졌으면 넣지 않는다
         if (!canEdit()) return;
+        if (!activeLayerUsable()) { toast('지금 레이어가 잠겨 있거나 숨겨져 있어 이미지를 넣지 못했습니다.'); break; }
         ids.push(addShape({ type: 'image', src, x: round(at.x - w / 2 + i * 20), y: round(at.y - h / 2 + i * 20), w, h }));
       } catch (err) {
         toast(err.message);

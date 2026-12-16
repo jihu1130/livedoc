@@ -16,7 +16,7 @@ import { Awareness } from 'y-protocols/awareness';
 import { openDocument, createRole, bindTitle, trackRecent, toast } from './common/shell.js';
 import { setupHistory } from './common/history.js';
 import { setupSearchText } from './common/search-text.js';
-import { setupPresence } from './common/presence.js';
+import { setupPresence, guardAwareness } from './common/presence.js';
 import { connect, SAME_ACCOUNT } from './common/sync.js';
 import { setupShare } from './common/share.js';
 import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
@@ -24,6 +24,7 @@ import { buildCsv, buildXlsx } from './sheet/export.js';
 import { setupSheetGuide } from './sheet/guide.js';
 import { setupSheetTools } from './sheet/tools.js';
 import { ruleStyleAt } from './sheet/data.js';
+import { cleanRaw, safeSheetMaps } from './sheet/validate.js';
 import { setupVersions, replaceText, replaceMap, replaceArray } from './common/versions.js';
 import {
   colName, cellName, evaluateFormula, literalValue, formatValue, formatCell, isError, CellError, shiftRefs, renameSheetRefs,
@@ -51,6 +52,8 @@ const sheetIds = (arr = sheetOrder) => {
   return ids.length ? ids : [MAIN];
 };
 const sheetNameOf = (id, names = sheetNames) => names.get(id) || (id === MAIN ? '시트1' : '시트');
+/** sheetMaps와 같지만 셀·서식·병합을 읽을 때 검사한다 (다른 사람이 보낸 이상한 값 거르기) */
+const viewMaps = (id, d = doc) => safeSheetMaps(sheetMaps(id, d), ROWS, COLS);
 
 // 지금 보고 있는 시트 (아래 코드는 모두 이 네 개를 쓴다)
 let currentSheet = MAIN;
@@ -59,12 +62,13 @@ let styles;
 let cols;
 let merges;
 let extras;
-({ cells, styles, cols, merges, extras } = sheetMaps(MAIN));
+({ cells, styles, cols, merges, extras } = viewMaps(MAIN));
 const awareness = new Awareness(doc);
+guardAwareness(awareness); // 다른 사람의 이름·색 검사 (다른 화면 코드보다 먼저)
 // captureTimeout 0: 빠르게 이어서 해도 동작마다 따로 실행 취소
 // SAME_ACCOUNT: 같은 계정의 다른 창에서 한 편집도 이 창에서 되돌릴 수 있다
 // 다른 시트의 Map은 처음 볼 때 범위에 더한다 (watchSheet)
-const undoManager = new Y.UndoManager([sheetOrder, sheetNames, cells, styles, cols, merges, extras], { trackedOrigins: new Set([LOCAL, SAME_ACCOUNT]), captureTimeout: 0 });
+const undoManager = new Y.UndoManager([sheetOrder, sheetNames, ...Object.values(sheetMaps(MAIN))], { trackedOrigins: new Set([LOCAL, SAME_ACCOUNT]), captureTimeout: 0 });
 
 const key = (r, c) => `${r},${c}`;
 
@@ -152,8 +156,8 @@ const computeAll = (id = currentSheet, d = doc) => {
     const k = key(r, c);
     const values = valuesOf(sid);
     if (values.has(k)) return values.get(k);
-    const raw = cellsOf(sid).get(k);
-    if (raw === undefined || !raw.startsWith('=') || raw.length === 1) {
+    const raw = cleanRaw(cellsOf(sid).get(k)) ?? undefined;
+    if (raw === undefined ||!raw.startsWith('=') || raw.length === 1) {
       const v = literalValue(raw);
       values.set(k, v);
       return v;
@@ -180,7 +184,7 @@ const computeAll = (id = currentSheet, d = doc) => {
 /** 모든 시트의 수식을 fn(수식 본문, 시트 id)으로 고친다 (writeCells 안에서) */
 const rewriteFormulas = (fn) => {
   for (const sid of sheetIds()) {
-    const map = sheetMaps(sid).cells;
+    const map = viewMaps(sid).cells;
     for (const [k, raw] of [...map.entries()]) {
       if (!raw.startsWith('=')) continue;
       const next = `=${fn(raw.slice(1), sid)}`;
@@ -659,11 +663,16 @@ editor.addEventListener('paste', (e) => {
   const { r1, c1 } = range();
   writeCells(() => {
     rows.forEach((row, i) => row.forEach((value, j) => {
-      if (r1 + i < ROWS && c1 + j < COLS) setRaw(r1 + i, c1 + j, value);
+      const r = r1 + i;
+      const c = c1 + j;
+      if (r >= ROWS || c >= COLS) return;
+      const m = mergeAt(r, c);
+      if (!m || (m.r === r && m.c === c)) setRaw(r, c, value); // 병합으로 가려진 칸은 건너뛴다
     }));
   });
   active = { r: r1, c: c1 };
-  extent = { r: clamp(r1 + rows.length - 1, ROWS), c: clamp(c1 + Math.max(...rows.map((r) => r.length)) - 1, COLS) };
+  const widest = rows.reduce((n, row) => Math.max(n, row.length), 0);
+  extent = { r: clamp(r1 + rows.length - 1, ROWS), c: clamp(c1 + widest - 1, COLS) };
   renderSelection();
 });
 
@@ -882,7 +891,8 @@ const toggleMerge = () => {
   }
   if (others && !confirm('병합하면 왼쪽 위 셀의 값만 남고 나머지 값은 지워집니다. 계속할까요?')) return;
   writeCells(() => {
-    for (const [k] of [...merges.entries()]) {
+    // 겹쳐서 화면에 안 보이던 병합까지 원래 Map에서 지운다
+    for (const k of [...sheetMaps(currentSheet).merges.keys()]) {
       const [mr, mc] = k.split(',').map(Number);
       if (mr >= rg.r1 && mr <= rg.r2 && mc >= rg.c1 && mc <= rg.c2) merges.delete(k);
     }
@@ -940,7 +950,7 @@ const shiftGrid = (axis, at, count) => {
     // 다른 시트에서 이 시트를 가리키는 수식(시트1!A5)도 함께 옮긴다
     for (const sid of sheetIds()) {
       if (sid === currentSheet) continue;
-      const map = sheetMaps(sid).cells;
+      const map = viewMaps(sid).cells;
       for (const [k, raw] of [...map.entries()]) {
         if (!raw.startsWith('=')) continue;
         const next = `=${shiftRefs(raw.slice(1), axis, at, count, { home: false, target: here })}`;
@@ -1141,7 +1151,7 @@ const renderSheetPreview = (vdoc, container) => {
   container.append(title);
   const ids = sheetIds(vdoc.getArray('sheetOrder'));
   for (const id of ids) {
-    const { cells: vcells, styles: vstyles, merges: vmerges } = sheetMaps(id, vdoc);
+    const { cells: vcells, styles: vstyles, merges: vmerges } = viewMaps(id, vdoc);
     if (ids.length > 1) {
       const h = document.createElement('h2');
       h.className = 'version-sheet-name';
@@ -1225,7 +1235,7 @@ setupExportMenu([
     hint: '모든 시트, 수식·열 너비·병합·숫자 형식 포함 (색·테두리 제외)',
     run: async () => {
       const sheets = sheetIds().map((id) => {
-        const m = sheetMaps(id);
+        const m = viewMaps(id);
         return {
           name: sheetNameOf(id), cells: m.cells, values: computeAll(id), styles: m.styles, merges: m.merges,
           colWidths: (c) => m.cols.get(String(c)) ?? DEFAULT_WIDTH,
@@ -1247,7 +1257,7 @@ titleInput.addEventListener('keydown', (e) => {
     focusGrid();
   }
 });
-const touchRecent = trackRecent(roomId, () => ytitle.toString().trim() || rawOf(0, 0).slice(0, 60));
+const touchRecent = trackRecent(roomId, () => ytitle.toString().trim() || rawOf(0, 0).slice(0, 60), () => role.canEdit());
 ytitle.observe(touchRecent);
 
 // ---------- 변경 반영 ----------
@@ -1300,7 +1310,7 @@ const switchSheet = (id) => {
   lastSel.set(currentSheet, { active, extent, x: wrap.scrollLeft, y: wrap.scrollTop });
   watchSheet(id);
   currentSheet = id;
-  ({ cells, styles, cols, merges, extras } = watched.get(id));
+  ({ cells, styles, cols, merges, extras } = safeSheetMaps(watched.get(id), ROWS, COLS));
   const back = lastSel.get(id);
   active = back?.active ?? { r: 0, c: 0 };
   extent = back?.extent ?? { ...active };
@@ -1369,10 +1379,13 @@ const duplicateSheet = (id) => {
     for (const n of MAP_NAMES) for (const [k, v] of from[n].entries()) to[n].set(k, v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v);
     const ids = sheetIds();
     ids.splice(ids.indexOf(id) + 1, 0, nid);
-    let name = `${sheetNameOf(id)} 사본`;
-    const used = new Set(ids.map((x) => sheetNameOf(x)));
-    for (let n = 2; used.has(name); n++) name = `${sheetNameOf(id)} 사본 ${n}`;
-    sheetNames.set(nid, name.slice(0, 31));
+    // 31자로 자른 뒤에 겹치는지 본다 (대소문자 무시, 수식의 시트 이름처럼)
+    const base = sheetNameOf(id);
+    const used = new Set(ids.map((x) => sheetNameOf(x).toLowerCase()));
+    const fit = (suffix) => `${base.slice(0, 31 - suffix.length)}${suffix}`;
+    let name = fit(' 사본');
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = fit(` 사본 ${n}`);
+    sheetNames.set(nid, name);
     setOrder(ids);
   });
   switchSheet(nid);

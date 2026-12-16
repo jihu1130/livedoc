@@ -19,7 +19,7 @@ import { Awareness } from 'y-protocols/awareness';
 import { openDocument, createRole, bindTitle, trackRecent, toast } from './common/shell.js';
 import { setupHistory } from './common/history.js';
 import { setupSearchText } from './common/search-text.js';
-import { setupPresence } from './common/presence.js';
+import { setupPresence, guardAwareness } from './common/presence.js';
 import { connect, SAME_ACCOUNT } from './common/sync.js';
 import { setupShare } from './common/share.js';
 import { setupExportMenu, downloadBlob, fileNameOf } from './common/export.js';
@@ -32,6 +32,7 @@ import { BASE_LAYER, layerIdsOf, layerInfoOf, layerOfShape, sortByLayer, idsInOr
 import { buildSvgOf, shapeList, inlineImages, svgText } from './draw/export.js';
 import { setupLayersPanel } from './draw/layers-panel.js';
 import { setupImageInsert } from './draw/images.js';
+import { cleanShape, safeShapeMap } from './draw/validate.js';
 
 const LOCAL = 'local-edit'; // 내 편집 transaction 표시 (실행 취소 대상)
 const MIN_ZOOM = 0.1;
@@ -42,16 +43,19 @@ const { roomId, access, initialTitle } = await openDocument('DRAW');
 
 // ---------- Yjs ----------
 const doc = new Y.Doc();
-const shapes = doc.getMap('shapes');
+const yShapes = doc.getMap('shapes');
+const shapes = safeShapeMap(yShapes); // 읽을 때 도형 형식 검사 (draw/validate.js)
 const order = doc.getArray('order');
 const layers = doc.getMap('layers');
 const layerOrder = doc.getArray('layerOrder');
 const awareness = new Awareness(doc);
+guardAwareness(awareness); // 다른 사람의 이름·색 검사 (다른 화면 코드보다 먼저)
 // SAME_ACCOUNT: 같은 계정의 다른 창에서 한 편집도 이 창에서 되돌릴 수 있다
-const undoManager = new Y.UndoManager([shapes, order, layers, layerOrder], { trackedOrigins: new Set([LOCAL, SAME_ACCOUNT]), captureTimeout: 0 });
+const undoManager = new Y.UndoManager([yShapes, order, layers, layerOrder], { trackedOrigins: new Set([LOCAL, SAME_ACCOUNT]), captureTimeout: 0 });
 
 const newId = () => `${doc.clientID.toString(36)}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-const edit = (fn) => doc.transact(fn, LOCAL);
+// 권한이 없으면 쓰지 않는다 (그리는 도중·이미지를 올리는 도중에 보기 전용이 된 경우: 서버가 버려 화면만 어긋남)
+const edit = (fn) => { if (role.canEdit()) doc.transact(fn, LOCAL); };
 
 const layerIds = () => layerIdsOf(layers, layerOrder);
 const layerInfo = (id) => layerInfoOf(layers, id);
@@ -447,8 +451,10 @@ const clearDraft = () => {
 const renderRemoteDrafts = () => {
   const els = [];
   for (const [id, state] of awareness.getStates()) {
-    if (id === doc.clientID || !state.drawing) continue;
-    const el = drawShape(state.drawing);
+    if (id === doc.clientID) continue;
+    const s = cleanShape(state.drawing); // 보기 권한만 있어도 보낼 수 있으므로 검사
+    if (!s) continue;
+    const el = drawShape(s);
     el.setAttribute('opacity', '0.55');
     els.push(el);
   }
@@ -926,7 +932,9 @@ const pasteItems = (items, offset) => {
   const move = (x) => round(x + offset);
   edit(() => {
     for (const { id, s } of items) {
-      const c = { ...s };
+      const clean = cleanShape(s); // 클립보드 내용은 누구나 만들 수 있다 (외부 이미지 주소 등)
+      if (!clean) continue;
+      const c = { ...clean };
       if (c.points) c.points = c.points.map(([x, y, ...rest]) => [move(x), move(y), ...rest]);
       if (c.x !== undefined) { c.x = move(c.x); c.y = move(c.y); }
       if (c.from) c.from = idMap.get(c.from);
@@ -1071,7 +1079,7 @@ setupVersions({
     }
   },
   restore: (vdoc) => {
-    replaceMap(shapes, vdoc.getMap('shapes'));
+    replaceMap(yShapes, vdoc.getMap('shapes'));
     replaceArray(order, vdoc.getArray('order'));
     replaceMap(layers, vdoc.getMap('layers'));
     replaceArray(layerOrder, vdoc.getArray('layerOrder'));
@@ -1123,7 +1131,7 @@ titleInput.addEventListener('keydown', (e) => {
 });
 
 // ---------- 최근 문서 기록 ----------
-const touchRecent = trackRecent(roomId, () => ytitle.toString().trim());
+const touchRecent = trackRecent(roomId, () => ytitle.toString().trim(), () => role.canEdit());
 ytitle.observe(touchRecent);
 shapes.observe(touchRecent);
 

@@ -199,6 +199,7 @@ export const setupImageTools = ({ Quill, quill, canEdit }) => {
       const from = indexOf(img);
       if (from < 0 || g.to === from || g.to === from + 1) return;
       const [op] = quill.getContents(from, 1).ops;
+      if (!op?.insert?.image) return; // 끄는 동안 다른 사람이 고쳐 그 자리에 사진이 없다
       const attrs = { ...(op.attributes ?? {}) };
       quill.deleteText(from, 1, 'user');
       const to = g.to > from ? g.to - 1 : g.to;

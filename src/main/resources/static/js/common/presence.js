@@ -10,6 +10,41 @@ const ANIMALS = ['사자', '토끼', '호랑이', '고양이', '여우', '판다
 const COLORS = ['#e11d48', '#2563eb', '#16a34a', '#ea580c', '#7c3aed', '#0891b2', '#ca8a04', '#c026d3',
   '#059669', '#dc2626', '#4f46e5', '#65a30d', '#db2777', '#0d9488', '#9333ea', '#b45309'];
 
+const NAME_MAX = 20;
+const FALLBACK_COLOR = '#64748b';
+/** 허용하는 색 형식: #rgb·#rrggbb, 또는 pickIdentity가 만드는 hsl(h, s%, l%) */
+const SAFE_COLOR = /^(#[0-9a-f]{3}|#[0-9a-f]{6}|hsl\(\d{1,3}, ?\d{1,3}%, ?\d{1,3}%\))$/i;
+
+/**
+ * 다른 사람이 보낸 접속자 정보(user)를 안전한 모양으로 고친다.
+ * 조작된 클라이언트가 이름에 문자열이 아닌 값을 넣어 목록 갱신을 멈추게 하거나,
+ * 색에 url(...)을 넣어 보는 사람의 브라우저가 외부 주소를 부르게 하는 것을 막는다.
+ */
+export const sanitizeUser = (user) => {
+  if (!user || typeof user !== 'object') return null;
+  const raw = typeof user.name === 'string' || typeof user.name === 'number' ? String(user.name) : '';
+  const name = raw.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, NAME_MAX) || '이름 없음';
+  const color = typeof user.color === 'string' && SAFE_COLOR.test(user.color) ? user.color : FALLBACK_COLOR;
+  const clean = { ...user, name, color, member: !!user.member };
+  clean.joinedAt = Number.isFinite(user.joinedAt) ? user.joinedAt : 0;
+  if (user.account !== undefined) clean.account = typeof user.account === 'string' ? user.account.slice(0, 40) : undefined;
+  return clean;
+};
+
+/**
+ * 원격 접속자 상태가 들어오는 즉시 user를 고친다.
+ * Awareness를 만든 직후(커서 표시 연결보다 먼저) 불러야 다른 화면 코드가 고친 값만 본다.
+ */
+export const guardAwareness = (awareness) => {
+  awareness.on('change', ({ added, updated }, origin) => {
+    if (origin === 'local') return;
+    for (const id of [...added, ...updated]) {
+      const state = awareness.getStates().get(id);
+      if (state && 'user' in state) state.user = sanitizeUser(state.user);
+    }
+  });
+};
+
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const unused = (all, used) => {
   const left = all.filter((v) => !used.has(v));
@@ -113,13 +148,14 @@ export const setupPresence = async ({ doc, awareness, origin, toast, toDoc, toCl
   }
   meBtn.addEventListener('click', () => {
     if (me.member) return;
-    const name = prompt('표시할 이름을 입력하세요', me.name)?.trim();
-    if (!name || name === me.name) return;
+    // 다른 사람에게 보일 모양(자른 뒤)으로 중복을 확인한다
+    const name = sanitizeUser({ name: prompt('표시할 이름을 입력하세요', me.name) ?? '' }).name;
+    if (!name || name === '이름 없음' || name === me.name) return;
     if (otherUsers().some((u) => u.name === name)) {
       toast('이미 다른 사람이 쓰고 있는 이름입니다.');
       return;
     }
-    me = { ...me, name: name.slice(0, 20) };
+    me = { ...me, name };
     renderMe();
     awareness.setLocalStateField('user', me);
   });

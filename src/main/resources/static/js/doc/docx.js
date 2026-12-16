@@ -25,6 +25,10 @@ const hexColor = (value) => {
 
 /** 이미지 주소 → PNG 바이트와 크기 (Word가 모르는 형식(webp 등)도 그림판(canvas)으로 다시 그려 PNG로) */
 const loadImage = async (src) => {
+  // 이 서버의 이미지만 (외부 주소로 요청을 보내지 않는다. data:는 문서에 남아 있던 옛 이미지)
+  if (typeof src !== 'string' || !(/^\/api\/images\/[0-9a-f]{32}$/.test(src) || src.startsWith('data:image/'))) {
+    throw new Error('not a document image');
+  }
   const res = await fetch(src);
   if (!res.ok) throw new Error(`image ${res.status}`);
   const bitmap = await createImageBitmap(await res.blob());

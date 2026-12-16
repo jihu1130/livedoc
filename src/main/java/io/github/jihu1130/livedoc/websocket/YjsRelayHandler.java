@@ -3,9 +3,11 @@ package io.github.jihu1130.livedoc.websocket;
 import io.github.jihu1130.livedoc.doc.domain.DocRole;
 import io.github.jihu1130.livedoc.doc.service.DocAccessService;
 import io.github.jihu1130.livedoc.doc.service.DocService;
+import io.github.jihu1130.livedoc.doc.service.EditHistoryService;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -64,13 +66,18 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
     /** 이 문서를 열 권한이 없을 때의 종료 코드 */
     private static final CloseStatus FORBIDDEN = new CloseStatus(4403, "forbidden");
 
+    /** Tomcat이 한 번 보내기에 기다리는 시간(ms)을 정하는 세션 속성 */
+    private static final String TOMCAT_SEND_TIMEOUT = "org.apache.tomcat.websocket.BLOCKING_SEND_TIMEOUT";
+    private static final Long SEND_TIMEOUT_MS = 5_000L;
+    /** 받는 메시지(문서 변경) 한 개의 최대 크기 */
+    static final int MAX_MESSAGE_BYTES = 2 * 1024 * 1024;
+
     private final DocService docService;
     private final DocAccessService accessService;
-    private final io.github.jihu1130.livedoc.doc.service.EditHistoryService history;
+    private final EditHistoryService history;
     private final Map<String, Room> rooms = new ConcurrentHashMap<>();
 
-    public YjsRelayHandler(DocService docService, DocAccessService accessService,
-                           io.github.jihu1130.livedoc.doc.service.EditHistoryService history) {
+    public YjsRelayHandler(DocService docService, DocAccessService accessService, EditHistoryService history) {
         this.history = history;
         this.docService = docService;
         this.accessService = accessService;
@@ -93,21 +100,52 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
             session.close(FORBIDDEN);
             return;
         }
+        limitSendTime(session);
+        // 받는 메시지 최대 크기. Tomcat 기본값(8KB)이면 큰 붙여넣기나, 다시 연결할 때 보내는 문서 전체가 넘쳐
+        // 연결이 끊기고(1009) 다시 연결해도 또 넘쳐 계속 끊긴다
+        session.setBinaryMessageSizeLimit(MAX_MESSAGE_BYTES);
         session.getAttributes().put(ROLE_ATTR, role.get());
         session.sendMessage(new TextMessage("role:" + role.get()));
-        Room room = rooms.computeIfAbsent(roomId, Room::new);
-        session.getAttributes().put(ROOM_ATTR, room);
 
-        synchronized (room) {
-            for (byte[] update : docService.loadAll(room.id)) {
-                session.sendMessage(withType(TYPE_UPDATE, update));
+        while (true) {
+            Room room = rooms.computeIfAbsent(roomId, Room::new);
+            synchronized (room) {
+                // 방을 받은 뒤 잠금을 얻기 전에 마지막 사람이 나가 방이 정리됐으면 새 방을 다시 구한다
+                if (room.closed) continue;
+                // 그 사이에 문서가 삭제(closeRoom)됐다면 들어가지 않는다
+                if (!docService.exists(roomId)) {
+                    session.close(DOC_NOT_FOUND);
+                    return;
+                }
+                join(room, session);
+                return;
             }
-            // 저장된 내용을 다 보냈음을 알림 (브라우저는 이후에 처음 제목 설정 등을 한다)
-            session.sendMessage(new TextMessage("synced"));
-            room.sessions.add(session);
-            // 기존 접속자들에게 자기 상태(이름·커서)를 다시 보내달라고 요청 → 새 접속자가 목록을 바로 받음
-            broadcast(room, session, new TextMessage("awareness-query"));
         }
+    }
+
+    /**
+     * 한 번 보내기에 기다리는 최대 시간을 줄인다 (Tomcat 기본 20초).
+     * 전송은 방 잠금 안에서 하므로, 네트워크가 막힌 접속자 하나가 방 전체를 오래 멈추지 않게
+     * 이 시간이 지나면 전송이 실패하고 sendSafely가 그 연결만 닫는다.
+     */
+    private static void limitSendTime(WebSocketSession session) {
+        if (session instanceof NativeWebSocketSession nativeSession
+                && nativeSession.getNativeSession(jakarta.websocket.Session.class) instanceof jakarta.websocket.Session ws) {
+            ws.getUserProperties().put(TOMCAT_SEND_TIMEOUT, SEND_TIMEOUT_MS);
+        }
+    }
+
+    /** room 잠금 안에서 호출: 저장된 내용을 보내고 방에 넣는다 */
+    private void join(Room room, WebSocketSession session) throws IOException {
+        session.getAttributes().put(ROOM_ATTR, room);
+        for (byte[] update : docService.loadAll(room.id)) {
+            session.sendMessage(withType(TYPE_UPDATE, update));
+        }
+        // 저장된 내용을 다 보냈음을 알림 (브라우저는 이후에 처음 제목 설정 등을 한다)
+        session.sendMessage(new TextMessage("synced"));
+        room.sessions.add(session);
+        // 기존 접속자들에게 자기 상태(이름·커서)를 다시 보내달라고 요청 → 새 접속자가 목록을 바로 받음
+        broadcast(room, session, new TextMessage("awareness-query"));
     }
 
     @Override
@@ -141,18 +179,23 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
         String senderPerson = personOf(sender);
         BinaryMessage forOthers = withType(TYPE_UPDATE, update);
         BinaryMessage forSamePerson = senderPerson == null ? forOthers : withType(TYPE_OWN_UPDATE, update);
-        for (WebSocketSession s : room.sessions) {
+        // 복사본으로 돈다: 전송 실패로 연결을 닫으면 그 자리에서 room.sessions가 바뀔 수 있다
+        for (WebSocketSession s : List.copyOf(room.sessions)) {
             if (s != sender && s.isOpen()) {
-                s.sendMessage(senderPerson != null && senderPerson.equals(personOf(s)) ? forSamePerson : forOthers);
+                sendSafely(s, senderPerson != null && senderPerson.equals(personOf(s)) ? forSamePerson : forOthers);
             }
         }
 
         // 기록이 많이 쌓였고 진행 중인 요청이 없으면 스냅샷 요청.
         // 이 접속자는 id 이하의 기록을 모두 받은 상태이므로 스냅샷이 그 범위를 포함한다.
-        if (room.snapshotRequestedFrom == null && docService.count(room.id) >= SNAPSHOT_THRESHOLD) {
+        // 기록 수는 방에 기억해 두고 변경마다 1씩 늘린다 (글자마다 DB에 개수를 묻지 않도록).
+        // 처음과 문턱에 닿았을 때만 DB 개수로 맞춘다 (버전 되돌리기 등 다른 곳에서 바뀐 경우 대비)
+        room.updateCount = room.updateCount < 0 ? docService.count(room.id) : room.updateCount + 1;
+        if (room.snapshotRequestedFrom == null && room.updateCount >= SNAPSHOT_THRESHOLD
+                && (room.updateCount = docService.count(room.id)) >= SNAPSHOT_THRESHOLD) {
             room.snapshotRequestedFrom = sender;
             room.snapshotCoversUpTo = id;
-            sender.sendMessage(new TextMessage("snapshot"));
+            sendSafely(sender, new TextMessage("snapshot"));
         }
     }
 
@@ -160,6 +203,7 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
         if (sender != room.snapshotRequestedFrom) return; // 요청하지 않은 스냅샷은 무시
         docService.replaceWithSnapshot(room.id, room.snapshotCoversUpTo, snapshot);
         room.clearSnapshotRequest();
+        room.updateCount = -1; // 다음 변경 때 DB에서 다시 센다
     }
 
     private void handleAwareness(Room room, WebSocketSession sender, byte[] update) throws IOException {
@@ -180,7 +224,17 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
             // 창을 그냥 닫거나 연결이 끊겨도 남은 사람 화면에서 커서·이름이 바로 사라지도록 알림
             Object clientId = session.getAttributes().get(CLIENT_ID_ATTR);
             if (clientId != null) broadcast(room, null, new TextMessage("leave:" + clientId));
+            // 마지막 사람이 나가면 방을 정리한다 (열었던 문서마다 방이 계속 쌓이지 않게)
+            if (room.sessions.isEmpty() && !room.closed) {
+                room.closed = true;
+                rooms.remove(room.id, room);
+            }
         }
+    }
+
+    /** 지금 메모리에 열려 있는 방 수 (테스트·점검용) */
+    public int openRoomCount() {
+        return rooms.size();
     }
 
     /**
@@ -216,6 +270,7 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
         if (room == null) return;
         List<WebSocketSession> sessions;
         synchronized (room) {
+            room.closed = true;
             sessions = List.copyOf(room.sessions);
         }
         for (WebSocketSession s : sessions) {
@@ -247,10 +302,27 @@ public class YjsRelayHandler extends BinaryWebSocketHandler {
     }
 
     /** 같은 방에서 except를 뺀 모든 접속자에게 전송 */
-    private static void broadcast(Room room, WebSocketSession except, WebSocketMessage<?> message) throws IOException {
-        for (WebSocketSession s : room.sessions) {
+    private static void broadcast(Room room, WebSocketSession except, WebSocketMessage<?> message) {
+        for (WebSocketSession s : List.copyOf(room.sessions)) { // 복사본: 전송 실패로 닫히면 목록이 바뀔 수 있다
             if (s != except && s.isOpen()) {
-                s.sendMessage(message);
+                sendSafely(s, message);
+            }
+        }
+    }
+
+    /**
+     * 한 접속자에게 전송. 실패하면 그 연결만 닫고 넘어간다.
+     * (예외를 던지면 나머지 접속자가 이 메시지를 못 받아 화면이 어긋나고, 보낸 사람의 연결까지 끊긴다.
+     * 닫힌 연결은 afterConnectionClosed에서 방에서 빠지고, 다시 접속하면 저장된 내용을 처음부터 받는다)
+     */
+    private static void sendSafely(WebSocketSession s, WebSocketMessage<?> message) {
+        try {
+            s.sendMessage(message);
+        } catch (IOException | RuntimeException e) {
+            try {
+                s.close(CloseStatus.SESSION_NOT_RELIABLE);
+            } catch (IOException | RuntimeException ignored) {
+                // 이미 끊긴 연결
             }
         }
     }

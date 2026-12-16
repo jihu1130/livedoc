@@ -157,6 +157,11 @@ export const setupPages = (quill, { canEdit, decorate = () => {}, toast = () => 
   const insertPageBreak = (index) => {
     if (!canEdit()) return;
     const at = index ?? quill.getSelection(true).index;
+    // 표 칸 안에 쪽 나눔(블록)을 넣으면 표가 쪼개진다
+    if (quill.getModule('table')?.getTable({ index: at, length: 0 })?.[0]) {
+      toast('표 안에서는 쪽을 나눌 수 없습니다. 표 바깥에 커서를 두세요.');
+      return;
+    }
     quill.insertEmbed(at, 'pagebreak', true, 'user');
     quill.setSelection(at + 1, 0, 'user');
     setTimeout(() => {

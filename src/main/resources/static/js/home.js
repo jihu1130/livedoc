@@ -114,8 +114,9 @@ const renderRecent = async () => {
   try {
     const result = await recentDocs.page(page, PAGE_SIZE);
     // 지우거나 해서 마지막 페이지가 줄었으면 앞으로
+    // (모두 지워져 totalPages가 0이면 첫 페이지로)
     if (result.items.length === 0 && page > 0) {
-      page = result.totalPages - 1;
+      page = Math.max(0, result.totalPages - 1);
       return renderRecent();
     }
     card.hidden = false;
@@ -123,7 +124,7 @@ const renderRecent = async () => {
     heading.textContent = result.source === 'account' ? '내 최근 문서' : '최근 문서';
     list.replaceChildren(...result.items.map(recentItem));
     pager.hidden = result.totalPages <= 1;
-    pageInfo.textContent = `${page + 1} / ${result.totalPages}`;
+    pageInfo.textContent = `${page + 1} / ${Math.max(1, result.totalPages)}`;
     prevBtn.disabled = page === 0;
     nextBtn.disabled = page >= result.totalPages - 1;
   } catch {

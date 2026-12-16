@@ -1,5 +1,6 @@
 // 그림판 SVG 만들기: 내보내기(PNG·SVG)와 버전 미리보기에 쓴다.
 import { SVG_NS, svgEl, strokePad } from './shapes.js';
+import { safeShapeMap } from './validate.js';
 import { layerIdsOf, layerInfoOf, layerOfShape, sortByLayer, idsInOrder } from './layer-model.js';
 
 /**
@@ -34,7 +35,7 @@ export const buildSvgOf = (list, draw, { background = '#ffffff', lookup: fallbac
 };
 /** 그 문서의 도형 목록 (레이어 순서대로, 숨긴 레이어는 뺌). 화살표는 숨긴 도형에도 붙은 자리를 그대로 쓴다 */
 export const shapeList = (src) => {
-  const ymap = src.getMap('shapes');
+  const ymap = safeShapeMap(src.getMap('shapes'));
   const lmap = src.getMap('layers');
   const lids = layerIdsOf(lmap, src.getArray('layerOrder'));
   const ids = sortByLayer(idsInOrder(ymap, src.getArray('order')), (id) => ymap.get(id), lids)

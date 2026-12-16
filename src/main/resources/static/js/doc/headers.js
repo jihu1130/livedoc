@@ -12,9 +12,11 @@ export const MAX_LEN = 120;
 export const PAGE_NUMBER_OPTIONS = [['none', '없음'], ['center', '아래 가운데'], ['right', '아래 오른쪽']];
 
 /** 저장된 값 정리 (모르는 값은 기본값으로) */
+/** 글자나 숫자만 글자로 (다른 사람이 넣은 객체 등은 빈 글자. String()은 toString이 없는 객체에서 예외) */
+const textOf = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
 export const normalizeSetup = (raw = {}) => ({
-  header: String(raw.header ?? '').slice(0, MAX_LEN),
-  footer: String(raw.footer ?? '').slice(0, MAX_LEN),
+  header: textOf(raw.header).slice(0, MAX_LEN),
+  footer: textOf(raw.footer).slice(0, MAX_LEN),
   pageNumber: PAGE_NUMBER_OPTIONS.some(([v]) => v === raw.pageNumber) ? raw.pageNumber : 'none',
   skipFirst: !!raw.skipFirst,
 });

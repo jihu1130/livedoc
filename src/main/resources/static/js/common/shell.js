@@ -222,15 +222,15 @@ export const bindTitle = (doc, input, placeholder) => {
 };
 
 /** 최근 문서 기록 (첫 화면에 표시). 내용이 바뀌면 notify()를 부르면 잠시 뒤 제목을 갱신 */
-export const trackRecent = (roomId, getTitle) => {
+export const trackRecent = (roomId, getTitle, canEdit = () => true) => {
   recentDocs.touch(roomId, '', docType);
   let timer;
   let sentTitle;
   const update = () => {
     const title = getTitle();
     recentDocs.touch(roomId, title, docType);
-    // 문서함에 보일 제목도 서버에 알림 (편집 권한이 있을 때만 서버가 기록). 바뀌었을 때만
-    if (title !== sentTitle) {
+    // 문서함에 보일 제목도 서버에 알림. 바뀌었을 때만, 편집 권한이 있을 때만 (서버도 권한을 확인한다)
+    if (title !== sentTitle && canEdit()) {
       sentTitle = title;
       fetch(`/api/docs/${roomId}/title`, {
         method: 'PUT',
